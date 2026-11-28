@@ -44,6 +44,8 @@ New projects default to 0 mm margins, 0 mm card gap, 0 mm row/column offsets, 1 
 
 Projects reference the original image files by path; keep those files available when reopening a project.
 
+For maintained architecture and behavior details, see [PROJECT_GUIDE.md](PROJECT_GUIDE.md).
+
 ## Shortcuts
 
 - `Ctrl+O`: import images

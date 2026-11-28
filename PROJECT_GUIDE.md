@@ -1,0 +1,62 @@
+# Prox Local Project Guide
+
+This is the maintained project reference for future development. Keep it current whenever application behavior, defaults, architecture, project data, or development workflows change. Record durable decisions and current behavior here; do not turn it into a dated session log.
+
+## Purpose and platform
+
+Prox Local is a Python desktop application for arranging local card images into print-ready PDF sheets. It runs locally on Windows and is not a website or web service.
+
+Launch with `python prox_local.py` or `start.bat`. Install dependencies with `python -m pip install -r requirements.txt`. Run tests with `python -m unittest discover -s tests -v`.
+
+## Architecture
+
+- `prox_local.py`: desktop launcher and compatibility exports.
+- `prox_local_core/app.py`: application state and composition of the mixins.
+- `prox_local_core/config.py`: defaults, card and paper dimensions, grid layout, and position validation.
+- `prox_local_core/ui.py`, `theme.py`, `dialogs.py`: Tkinter widgets, styling, and crop dialog.
+- `prox_local_core/preview.py`: preview rendering jobs, caching, scrolling, hit testing, and card dragging.
+- `prox_local_core/rendering.py`: image preparation, page rendering, bleed, and trim marks.
+- `prox_local_core/exporting.py`: PDF export and progress dialog.
+- `prox_local_core/projects.py`: project open/save and card-back selection.
+- `prox_local_core/library.py`: image import and card-library management.
+- `tests/test_app.py`, `tests/test_rendering.py`: application and rendering regression tests.
+
+Keep changes in the existing modules when practical; preserve the separation between UI, layout, rendering, preview, project persistence, and export.
+
+## Layout and print behavior
+
+- New-project defaults: 0 mm margins, 0 mm card gap, 0 mm row/column offsets, 1 mm bleed, 1200 DPI, and 10 px cut-line width.
+- Export DPI range: 72–1200. Cut-line width range: 1–20 px.
+- Card gap is the shared gap between grid slots. Row/column offsets are separate positional adjustments, not per-boundary gap amounts.
+- In the Sheet tab, **Adjust row/column offsets…** opens numeric controls in millimeters for each grid row and column. Each offset moves the whole row/column from its normal position: positive moves columns right and rows down; negative moves them left/up.
+- Row and column offsets apply by index on every page. Missing offset entries mean 0 mm; new projects show all offsets as 0 mm. Offsets are saved in project settings.
+- `layout_for` calculates the positions shared by rendering and preview hit testing. It rejects layouts where offsets make rows/columns overlap or move cards outside paper margins.
+- Bleed extends image pixels outside the unchanged trim size. Trim marks are outside-only and extend toward paper edges only in the direction of the corresponding outside edge; they must not cross neighboring card artwork. Preview scales mark width to its preview DPI.
+- Other settings include card dimensions/presets, paper and orientation, fit mode, rounded corners, card backs, labels, and sorting.
+
+## Cards, projects, and interaction
+
+- Import images individually, from folders, or by dragging files/folders from Windows Explorer.
+- Cards can be reordered by dragging in preview, cropped, rotated, duplicated, or removed.
+- Right-click a card in the list or preview to set copies: quick choices 1–4 and Other for 5–60.
+- Projects use `.proxlocal.json` files and reference source images by path. Keep the image files available when reopening a project.
+- Opening older project files without row/column offset arrays uses zero offsets. Preserve compatibility when changing the project settings format.
+- Undo/redo applies to card edits.
+
+## Preview and export engineering
+
+- Preview pages render asynchronously, with background prefetching and bounded caches. Tk widgets and `ImageTk` objects must only be accessed on the Tk main thread.
+- Preview page cache keys must remain hashable when settings or layout data include lists.
+- PDF pages render at the selected export DPI. Export runs in a background worker; progress/error events go through a queue and Tk updates happen on the main thread. Keep the progress dialog responsive and surface failures visibly.
+- Large-image behavior matters. A reported stress case is 60 PNGs at 2944×4096, around 15 MB each. Validate performance changes against large image sets where practical.
+
+## Visual direction
+
+This is a desktop application, not a website. Preserve the existing visual style unless the user asks for a redesign. The user previously rejected unsolicited visual redesigns.
+
+## Maintenance
+
+- Update this guide in the same change whenever a durable behavior, default, architecture boundary, project setting, or development command changes.
+- Keep `README.md` focused on running the app and user-facing features; link to this guide for implementation and behavior details.
+- Add or update focused tests for behavior changes. Run `python -m unittest discover -s tests -v` before considering a code change complete.
+- Keep `.gitignore` focused on generated caches, environments, build/test output, and OS files. Do not ignore user PDFs or project files by default.
