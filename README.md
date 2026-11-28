@@ -1,0 +1,54 @@
+# Prox Local
+
+Prox Local is a desktop application for arranging local card images into print-ready PDF sheets. It runs on your computer and does not require a web service.
+
+## Run
+
+Install Python 3 and the app dependencies, then launch the app:
+
+```powershell
+python -m pip install -r requirements.txt
+python prox_local.py
+```
+
+On Windows, you can also double-click `start.bat`.
+
+## Tests
+
+Run the saved regression tests with:
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+## Code layout
+
+- `prox_local.py` is the desktop launcher and compatibility entry point.
+- `prox_local_core/config.py` and `rendering.py` contain card settings, layout calculations, and image/PDF rendering.
+- `prox_local_core/ui.py`, `theme.py`, `preview.py`, and `dialogs.py` contain the window widgets, visual styling, preview interactions, and crop dialog.
+- `prox_local_core/library.py`, `projects.py`, and `exporting.py` contain card management, project persistence, and PDF export.
+- `prox_local_core/app.py` composes those responsibilities into the application class.
+
+## Included features
+
+- Import images individually or from a folder, or drag image files/folders from Windows Explorer into the app; arrange cards by dragging them on the preview.
+- Set standard/custom card dimensions, paper size, orientation, margins, card gap, and individual row/column offsets in millimeters.
+- Automatically paginate and export at a selectable DPI with page-level progress feedback; preview sheets are cached and prefetched in the background for responsive browsing.
+- Save and reopen project files (`.proxlocal.json`).
+- Crop images, rotate or duplicate cards, and set copy counts by right-clicking a card in the preview or its list row (quick choices 1–4; Other accepts 5–60).
+- Configure edge-extended bleed outside the unchanged trim size, trim marks, rounded corners, and an optional card-back image.
+- Add printed filename labels, sort by name, and use undo/redo shortcuts.
+- Use a dark charcoal theme with periwinkle controls and a pink PDF export action by default; toggle dark mode off for the light palette.
+
+New projects default to 0 mm margins, 0 mm card gap, 0 mm row/column offsets, 1 mm bleed, 1200 DPI, and 10 px cut lines. Export supports 72–1200 DPI; outside-only cut lines extend to the paper edges. Cut-line width is adjustable from 1–20 px.
+
+Projects reference the original image files by path; keep those files available when reopening a project.
+
+## Shortcuts
+
+- `Ctrl+O`: import images
+- `Ctrl+S`: save project
+- `Ctrl+Shift+S`: save project as
+- `Ctrl+E`: export PDF
+- `Ctrl+Z` / `Ctrl+Y`: undo / redo card edits
+- `Delete`: remove selected card
