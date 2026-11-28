@@ -6,7 +6,7 @@ This is the maintained project reference for future development. Keep it current
 
 Prox Local is a Python desktop application for arranging local card images into print-ready PDF sheets. It runs locally on Windows and is not a website or web service.
 
-Launch with `python prox_local.py` or `start.bat`. Install dependencies with `python -m pip install -r requirements.txt`. Run tests with `python -m unittest discover -s tests -v`.
+Launch with `python prox_local.py` or `start.bat`; with Just installed, use `just run`. Install runtime dependencies with `python -m pip install -r requirements.txt`. Run tests with `python -m unittest discover -s tests -v` or `just test`. On Windows, `just build` installs `requirements-build.txt` and creates a PyInstaller build in `dist/ProxLocal/`.
 
 ## Architecture
 
@@ -58,5 +58,6 @@ This is a desktop application, not a website. Preserve the existing visual style
 
 - Update this guide in the same change whenever a durable behavior, default, architecture boundary, project setting, or development command changes.
 - Keep `README.md` focused on running the app and user-facing features; link to this guide for implementation and behavior details.
+- Keep `justfile` recipes and `requirements-build.txt` in sync when changing run, test, or executable packaging workflows.
 - Add or update focused tests for behavior changes. Run `python -m unittest discover -s tests -v` before considering a code change complete.
 - Keep `.gitignore` focused on generated caches, environments, build/test output, and OS files. Do not ignore user PDFs or project files by default.

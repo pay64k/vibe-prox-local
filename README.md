@@ -13,6 +13,12 @@ python prox_local.py
 
 On Windows, you can also double-click `start.bat`.
 
+With [Just](https://just.systems/) installed, use `just run` to launch the app.
+
+## Build executable
+
+On Windows, run `just build` to install the app and build dependencies, then package the app with PyInstaller. The executable and required files are written to `dist/ProxLocal/`; launch `ProxLocal.exe` from that folder.
+
 ## Tests
 
 Run the saved regression tests with:
@@ -20,6 +26,8 @@ Run the saved regression tests with:
 ```powershell
 python -m unittest discover -s tests -v
 ```
+
+Or, with Just installed, run `just test`.
 
 ## Code layout
 
