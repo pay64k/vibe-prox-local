@@ -2,6 +2,13 @@
 
 Prox Local is a PySide6 desktop application for arranging local card images into print-ready PDF sheets. It runs on your computer and does not require a web service.
 
+- Import card images from files or folders.
+- Set copy counts and arrange cards in a live sheet preview.
+- Adjust card and paper sizes, spacing, bleed, cut lines, and other print settings.
+- Save and reopen projects, or export print-ready PDFs.
+
+![Prox Local main app showing the card library and print preview](./screenshots/main-app.png)
+
 ## Run
 
 Install Python 3.15 and the app dependencies, then launch the app:
