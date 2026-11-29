@@ -59,7 +59,7 @@ class RenderingTests(unittest.TestCase):
         settings = dict(
             DEFAULTS,
             bleed=0.0,
-            trim_marks=False,
+            cut_lines=False,
             column_offsets=[0.0, 2.0, 4.0],
             row_offsets=[0.0, 3.0, 6.0],
         )
@@ -78,6 +78,12 @@ class RenderingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "do not fit"):
             layout_for(settings, 1)
 
+    def test_card_images_are_contained_without_cropping(self):
+        image = load_card_image(Card(self.card_path), DEFAULTS, (100, 100))
+        self.assertEqual(image.size, (100, 100))
+        self.assertEqual(image.getpixel((0, 50)), (255, 255, 255))
+        self.assertEqual(image.getpixel((50, 50)), (190, 40, 50))
+
     def test_bleed_preserves_trim_art_and_extends_edge_pixels(self):
         width, height, dpi, x, y = 100, 150, 100, 80, 80
         pattern_path = os.path.join(self.temp_dir.name, "pattern.png")
@@ -91,9 +97,7 @@ class RenderingTests(unittest.TestCase):
             "bleed": 0.0,
             "rounded": False,
             "round_radius": 3.0,
-            "trim_marks": False,
-            "show_labels": False,
-            "fit_mode": "Fill (crop)",
+            "cut_lines": False,
         }
         no_bleed = Image.new("RGB", (300, 300), "white")
         draw_card(no_bleed, card, x, y, width, height, settings, dpi)
@@ -114,7 +118,7 @@ class RenderingTests(unittest.TestCase):
             with_bleed.getpixel((x + width - 1, y + height // 2)),
         )
 
-    def test_trim_marks_avoid_interior_card_edges(self):
+    def test_cut_lines_avoid_interior_card_edges(self):
         settings = dict(DEFAULTS, gap=3.0)
         layout = layout_for(settings, 9)
         cards = [(Card(self.card_path), 1)] * 9
@@ -154,9 +158,9 @@ class RenderingTests(unittest.TestCase):
             any(page.getpixel((x, y)) == (0, 0, 0) for x in range(60) for y in range(60))
         )
 
-    def test_outer_trim_marks_extend_to_paper_edges(self):
+    def test_outer_cut_lines_extend_to_paper_edges(self):
         page = Image.new("RGB", (300, 300), "white")
-        settings = dict(DEFAULTS, bleed=0.0, trim_marks=True)
+        settings = dict(DEFAULTS, bleed=0.0, cut_lines=True)
         draw_card(
             page,
             Card(self.card_path),
@@ -168,14 +172,14 @@ class RenderingTests(unittest.TestCase):
             100,
             trim_sides=(True, False, False, False),
         )
-        mark_offset = max(1, (settings["trim_mark_width"] + 1) // 2)
+        mark_offset = max(1, (settings["cut_line_width"] + 1) // 2)
         top_left_x = 100 - mark_offset
         top_left_y = 100 - mark_offset
         self.assertEqual(page.getpixel((top_left_x, 0)), (0, 0, 0))
         self.assertEqual(page.getpixel((0, top_left_y)), (255, 255, 255))
 
-    def test_outer_trim_marks_do_not_cross_card_artwork(self):
-        settings = dict(DEFAULTS, bleed=1.0, trim_marks=True)
+    def test_outer_cut_lines_do_not_cross_card_artwork(self):
+        settings = dict(DEFAULTS, bleed=1.0, cut_lines=True)
         layout = layout_for(settings, 3)
         cards = [(Card(self.card_path), 1)] * 3
 
@@ -187,13 +191,13 @@ class RenderingTests(unittest.TestCase):
         self.assertEqual(page.getpixel(artwork_sample), (190, 40, 50))
         self.assertEqual(page.getpixel((first_card_x - 1, 0)), (0, 0, 0))
 
-    def test_trim_mark_width_tracks_card_edge_in_output_pixels(self):
+    def test_cut_line_width_tracks_card_edge_in_output_pixels(self):
         page = Image.new("RGB", (300, 300), "white")
         settings = dict(
             DEFAULTS,
             bleed=0.0,
-            trim_marks=True,
-            trim_mark_width=3,
+            cut_lines=True,
+            cut_line_width=3,
         )
         draw_card(
             page,
@@ -212,7 +216,7 @@ class RenderingTests(unittest.TestCase):
         ]
         self.assertEqual(len(edge_pixels), 3)
         self.assertEqual(page.getpixel((98, 98)), (0, 0, 0))
-        self.assertEqual(page.getpixel((100, 100)), (190, 40, 50))
+        self.assertEqual(page.getpixel((125, 140)), (190, 40, 50))
 
     def test_preview_has_no_overlay_for_valid_card(self):
         settings = dict(DEFAULTS, dpi=72)
@@ -224,7 +228,7 @@ class RenderingTests(unittest.TestCase):
 
     def test_missing_image_has_preview_placeholder_and_export_error(self):
         missing = Card(os.path.join(self.temp_dir.name, "missing.png"))
-        settings = dict(DEFAULTS, trim_marks=False)
+        settings = dict(DEFAULTS, cut_lines=False)
         layout = layout_for(settings, 1)
         preview = render_page(settings, layout, [(missing, 1)], dpi=72, is_preview=True)
         scale = 72 / 25.4
@@ -262,16 +266,13 @@ class RenderingTests(unittest.TestCase):
             self.assertEqual(draft_calls, [])
             load_card_image(card, DEFAULTS, (120, 200), cache, is_preview=True)
 
-        self.assertEqual(draft_calls, [(291, 400)])
+        self.assertEqual(draft_calls, [(240, 330)])
         self.assertEqual(len(cache), 2)
 
-    def test_multipage_duplex_pdf_structure(self):
+    def test_multipage_pdf_structure(self):
         settings = dict(DEFAULTS, dpi=72)
-        layout = layout_for(settings, 20)
-        card = Card(self.card_path, count=20)
-        items = [(card, copy_number) for copy_number in range(1, 21)]
-        back_path = os.path.join(self.temp_dir.name, "back.png")
-        Image.new("RGB", (800, 1100), "navy").save(back_path)
+        items = [(Card(self.card_path), 1) for _ in range(20)]
+        layout = layout_for(settings, len(items))
 
         def pages():
             for page_index in range(layout["pages"]):
@@ -279,7 +280,6 @@ class RenderingTests(unittest.TestCase):
                     page_index * layout["capacity"] : (page_index + 1) * layout["capacity"]
                 ]
                 yield render_page(settings, layout, batch, dpi=72)
-                yield render_page(settings, layout, batch, dpi=72, back_path=back_path)
 
         page_iterator = pages()
         first_page = next(page_iterator)
@@ -295,7 +295,7 @@ class RenderingTests(unittest.TestCase):
             data = file.read()
         self.assertTrue(data.startswith(b"%PDF-"))
         self.assertTrue(data.rstrip().endswith(b"%%EOF"))
-        self.assertEqual(len(re.findall(rb"/Type\s*/Page\b", data)), layout["pages"] * 2)
+        self.assertEqual(len(re.findall(rb"/Type\s*/Page\b", data)), layout["pages"])
 
 
 if __name__ == "__main__":

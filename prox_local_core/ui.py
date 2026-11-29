@@ -16,13 +16,12 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
-    QSpinBox,
     QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from .config import APP_VERSION, CARD_PRESETS, DEFAULTS, MAX_CARD_COPIES, PAPER_SIZES, layout_for
+from .config import APP_VERSION, CARD_PRESETS, PAPER_SIZES, layout_for
 from .preview import PreviewCanvas
 
 
@@ -45,9 +44,7 @@ class UIMixin:
         brand_stack = QVBoxLayout()
         brand_stack.setSpacing(1)
         brand = QLabel("PROX LOCAL v{}".format(APP_VERSION), objectName="Brand")
-        eyebrow = QLabel("CARD PRINT STUDIO", objectName="Eyebrow")
         brand_stack.addWidget(brand)
-        brand_stack.addWidget(eyebrow)
         header_layout.addLayout(brand_stack)
         header_layout.addStretch(1)
         self.status = QLabel("READY", objectName="Status")
@@ -90,7 +87,7 @@ class UIMixin:
         cards_layout.setContentsMargins(10, 12, 10, 10)
         cards_layout.setSpacing(9)
         cards_layout.addWidget(QLabel("IMAGE FILES", objectName="Eyebrow"))
-        help_label = QLabel("Drop images or folders here. Right-click a card to set quantity.")
+        help_label = QLabel("Drop images or folders here.")
         help_label.setWordWrap(True)
         cards_layout.addWidget(help_label)
 
@@ -106,9 +103,6 @@ class UIMixin:
         self.card_tree.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.card_tree.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.card_tree.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        self.card_tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.card_tree.customContextMenuRequested.connect(self.show_card_context_menu)
-        self.card_tree.itemSelectionChanged.connect(self.update_card_actions)
         cards_layout.addWidget(self.card_tree, 1)
         self.card_menu = QMenu(self)
         for amount in range(1, 5):
@@ -122,8 +116,6 @@ class UIMixin:
         actions.setSpacing(6)
         for index, (text, callback) in enumerate(
             (
-                ("Crop", self.crop_selected),
-                ("Rotate", self.rotate_selected),
                 ("Duplicate", self.duplicate_selected),
                 ("Remove", self.delete_selected),
             )
@@ -133,15 +125,8 @@ class UIMixin:
             actions.addWidget(button, index // 2, index % 2)
         clear_button = QPushButton("Clear all cards")
         clear_button.clicked.connect(self.clear_all_cards)
-        actions.addWidget(clear_button, 2, 0, 1, 2)
+        actions.addWidget(clear_button, 1, 0, 1, 2)
         cards_layout.addLayout(actions)
-        count_row = QHBoxLayout()
-        count_row.addWidget(QLabel("Copies in print run"))
-        self.count_var = QSpinBox()
-        self.count_var.setRange(1, MAX_CARD_COPIES)
-        self.count_var.valueChanged.connect(self.set_count)
-        count_row.addWidget(self.count_var)
-        cards_layout.addLayout(count_row)
         self.notebook.addTab(cards_tab, "Cards")
 
         layout_tab = self._settings_tab()
@@ -225,28 +210,17 @@ class UIMixin:
 
         image_group, image_form = self._form_group("IMAGE TREATMENT")
         self._entry_row(image_form, "Bleed (mm)", "bleed", self.settings["bleed"])
-        self._combo_row(image_form, "Image fit", "fit_mode", ("Fill (crop)", "Fit (contain)"), self.settings["fit_mode"])
         self._check_row(image_form, "Rounded corners", "rounded", self.settings["rounded"])
         self._entry_row(image_form, "Corner radius (mm)", "round_radius", self.settings["round_radius"])
         layout.addWidget(image_group)
 
         print_group, print_form = self._form_group("PRINT OPTIONS")
         self._entry_row(print_form, "Export DPI", "dpi", self.settings["dpi"])
-        self._check_row(print_form, "Trim marks", "trim_marks", self.settings["trim_marks"])
-        self._entry_row(print_form, "Cut line width (px)", "trim_mark_width", self.settings["trim_mark_width"])
-        self._check_row(print_form, "Print name labels", "show_labels", self.settings["show_labels"])
+        self._check_row(print_form, "Cut lines", "cut_lines", self.settings["cut_lines"])
+        self._entry_row(print_form, "Cut line width (px)", "cut_line_width", self.settings["cut_line_width"])
         self._check_row(print_form, "Sort by name", "sort_by_name", self.settings["sort_by_name"])
-        self._check_row(print_form, "Dark mode", "dark_mode", self.settings["dark_mode"])
         layout.addWidget(print_group)
 
-        back_row = QHBoxLayout()
-        back_button = QPushButton("Set card back…")
-        back_button.clicked.connect(self.set_back)
-        self.back_label = QLabel("None")
-        self.back_label.setWordWrap(True)
-        back_row.addWidget(back_button)
-        back_row.addWidget(self.back_label, 1)
-        layout.addLayout(back_row)
         layout.addStretch(1)
         scroll.setWidget(content)
         outer.addWidget(scroll)
@@ -328,7 +302,7 @@ class UIMixin:
                 value = int(value)
                 if not 72 <= value <= 1200:
                     raise ValueError("Export DPI must be between 72 and 1200.")
-            elif key == "trim_mark_width":
+            elif key == "cut_line_width":
                 value = int(value)
                 if not 1 <= value <= 20:
                     raise ValueError("Cut line width must be between 1 and 20 pixels.")
@@ -433,10 +407,7 @@ class UIMixin:
             return
         try:
             settings = self.read_settings()
-            theme_changed = settings["dark_mode"] != self.settings.get("dark_mode")
             self.settings = settings
-            if theme_changed:
-                self.apply_theme()
             self.schedule_redraw()
         except (ValueError, TypeError):
             self.status.setText("Check the layout values")

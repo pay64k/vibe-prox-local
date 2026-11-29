@@ -14,11 +14,11 @@ Launch with `py -3.15 prox_local.py` or `start.bat`; with Just installed, `just 
 - `prox_local_core/app.py`: Qt main window, application state, shortcuts, and composition of the mixins.
 - `prox_local_core/config.py`: app name/version, defaults, card and paper dimensions, grid layout, and position validation. The root `VERSION` file is the single release-version source and is included in PyInstaller builds.
 - `.github/workflows/release.yml`: pull requests run tests and build the Windows executable; a matching `v<VERSION>` tag additionally packages it and publishes a GitHub Release.
-- `prox_local_core/ui.py`, `theme.py`, `dialogs.py`: PySide6 widgets, dark/light styling, crop and layout dialogs.
+- `prox_local_core/ui.py`, `theme.py`: PySide6 widgets and the fixed dark theme.
 - `prox_local_core/preview.py`: Qt preview widget, rendering jobs, caching, scrolling, hit testing, and card dragging.
-- `prox_local_core/rendering.py`: image preparation, page rendering, bleed, and trim marks.
+- `prox_local_core/rendering.py`: image preparation, page rendering, bleed, and cut lines.
 - `prox_local_core/exporting.py`: asynchronous PDF export and Qt progress dialog.
-- `prox_local_core/projects.py`: project open/save and card-back selection.
+- `prox_local_core/projects.py`: project open/save.
 - `prox_local_core/library.py`: image import and card-library management.
 - `tests/test_app.py`, `tests/test_rendering.py`: application and rendering regression tests.
 
@@ -32,16 +32,16 @@ The desktop UI uses PySide6 6.12 or newer; `rendering.py` and the project file f
 - In the Sheet tab, **Adjust row/column offsets…** opens numeric controls in millimeters for each grid row and column. Each offset moves the whole row/column from its normal position: positive moves columns right and rows down; negative moves them left/up.
 - Row and column offsets apply by index on every page. Missing offset entries mean 0 mm; new projects show all offsets as 0 mm. Offsets are saved in project settings.
 - `layout_for` calculates the positions shared by rendering and preview hit testing. It rejects layouts where offsets make rows/columns overlap or move cards outside paper margins.
-- Bleed extends image pixels outside the unchanged trim size. Trim marks are outside-only and extend toward paper edges only in the direction of the corresponding outside edge; they must not cross neighboring card artwork. Preview scales mark width to its preview DPI.
-- Other settings include card dimensions/presets, paper and orientation, fit mode, rounded corners, card backs, labels, and sorting.
+- Images are fitted within card bounds without cropping. Bleed extends image pixels outside the unchanged trim size. Cut lines are outside-only and extend toward paper edges only in the direction of the corresponding outside edge; they must not cross neighboring card artwork. Preview scales line width to its preview DPI.
+- Cut lines are enabled by default with a 10 px width; their width range is 1–20 px.
+- Other settings include card dimensions/presets, paper and orientation, rounded corners, and sorting.
 
 ## Cards, projects, and interaction
 
 - Import images individually, from folders, or by dragging files/folders from Windows Explorer.
-- Cards can be reordered by dragging in preview, cropped, rotated, duplicated, or removed. **Clear all cards** asks for confirmation and is undoable.
-- Right-click a card in the list or preview to set copies: quick choices 1–4 and Other for 5–60.
+- The card library shows each card's quantity. Cards can be reordered by dragging in preview, duplicated, or removed. Right-click a preview card to set 1–4 copies or a custom amount from 5–60. **Clear all cards** asks for confirmation and is undoable.
 - Projects use `.proxlocal.json` files and reference source images by path. Keep the image files available when reopening a project.
-- Opening older project files without row/column offset arrays uses zero offsets. Preserve compatibility when changing the project settings format.
+- Opening older project files without row/column offset arrays uses zero offsets. Legacy crop, rotation, and card-back fields are ignored; saved copy counts are retained. Legacy trim-mark settings are migrated to cut-line settings. New project files store each image path and copy count.
 - Undo/redo applies to card edits.
 
 ## Preview and export engineering
@@ -54,7 +54,7 @@ The desktop UI uses PySide6 6.12 or newer; `rendering.py` and the project file f
 ## Visual direction
 
 This is a desktop application, not a website. Preserve the existing visual style unless the user asks for a redesign. The user previously rejected unsolicited visual redesigns.
-- Text and row selections use transparent backgrounds so they do not add black or colored highlight blocks behind selected content. Labels and checkbox/radio text use transparent backgrounds rather than inheriting the app canvas fill, and preview pages have no extra black shadow behind the rendered sheet.
+- The app always uses its dark theme. Text and row selections use transparent backgrounds so they do not add black or colored highlight blocks behind selected content. Labels and checkbox/radio text use transparent backgrounds rather than inheriting the app canvas fill, and preview pages have no extra black shadow behind the rendered sheet.
 
 ## Maintenance
 

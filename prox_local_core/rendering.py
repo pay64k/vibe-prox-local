@@ -13,9 +13,6 @@ def _card_image_cache_key(card, settings, size_px, is_preview):
         os.path.normcase(os.path.abspath(card.path)),
         stat.st_mtime_ns,
         stat.st_size,
-        tuple(card.crop) if card.crop else None,
-        card.rotation,
-        settings["fit_mode"],
         size_px,
         is_preview,
     )
@@ -34,13 +31,7 @@ def load_card_image(card, settings, size_px, image_cache=None, is_preview=False)
             transposed = orientation in (5, 6, 7, 8)
             if transposed:
                 oriented_width, oriented_height = oriented_height, oriented_width
-            left, top, right, bottom = card.crop or (0, 0, 1, 1)
-            crop_width = oriented_width * (right - left)
-            crop_height = oriented_height * (bottom - top)
-            target_width, target_height = size_px
-            if card.rotation in (90, 270):
-                target_width, target_height = target_height, target_width
-            scale = 2 * max(target_width / crop_width, target_height / crop_height)
+            scale = 2 * min(size_px[0] / oriented_width, size_px[1] / oriented_height)
             thumbnail_size = (
                 max(1, round(oriented_width * scale)),
                 max(1, round(oriented_height * scale)),
@@ -51,25 +42,10 @@ def load_card_image(card, settings, size_px, image_cache=None, is_preview=False)
             if source.format == "PNG":
                 source.thumbnail(thumbnail_size, Image.Resampling.LANCZOS)
         image = ImageOps.exif_transpose(source).convert("RGB")
-    if card.crop:
-        left, top, right, bottom = card.crop
-        image = image.crop(
-            (
-                round(left * image.width),
-                round(top * image.height),
-                round(right * image.width),
-                round(bottom * image.height),
-            )
-        )
-    if card.rotation:
-        image = image.rotate(-card.rotation, expand=True)
-    if settings["fit_mode"] == "Fit (contain)":
-        image.thumbnail(size_px, Image.Resampling.LANCZOS)
-        fitted = Image.new("RGB", size_px, "white")
-        fitted.paste(image, ((size_px[0] - image.width) // 2, (size_px[1] - image.height) // 2))
-        image = fitted
-    else:
-        image = ImageOps.fit(image, size_px, method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
+    image.thumbnail(size_px, Image.Resampling.LANCZOS)
+    fitted = Image.new("RGB", size_px, "white")
+    fitted.paste(image, ((size_px[0] - image.width) // 2, (size_px[1] - image.height) // 2))
+    image = fitted
     if image_cache is not None:
         image_cache[cache_key] = image
         while len(image_cache) > 48:
@@ -124,8 +100,6 @@ def draw_card(
     card_h_px,
     settings,
     dpi,
-    label=None,
-    back_path=None,
     trim_sides=(True, True, True, True),
     image_cache=None,
     is_preview=False,
@@ -135,22 +109,13 @@ def draw_card(
     full_w = card_w_px + 2 * bleed_px
     full_h = card_h_px + 2 * bleed_px
     if card_content is None:
-        if back_path:
-            card_content = load_card_image(
-                Card(back_path),
-                {"fit_mode": "Fill (crop)"},
-                (card_w_px, card_h_px),
-                image_cache,
-                is_preview,
-            )
-        else:
-            card_content = load_card_image(
-                card,
-                settings,
-                (card_w_px, card_h_px),
-                image_cache,
-                is_preview,
-            )
+        card_content = load_card_image(
+            card,
+            settings,
+            (card_w_px, card_h_px),
+            image_cache,
+            is_preview,
+        )
     content = extend_image_edges(card_content, bleed_px)
 
     if settings["rounded"]:
@@ -165,9 +130,9 @@ def draw_card(
     else:
         page.paste(content, (x - bleed_px, y - bleed_px))
 
-    if settings["trim_marks"]:
+    if settings["cut_lines"]:
         draw = ImageDraw.Draw(page)
-        mark_width = int(settings["trim_mark_width"])
+        mark_width = int(settings["cut_line_width"])
         if is_preview:
             mark_width = max(
                 1,
@@ -189,12 +154,6 @@ def draw_card(
         if left:
             for py in (y1, y2):
                 draw.line((0, py, x1, py), fill="black", width=mark_width)
-
-    if label and settings["show_labels"] and not back_path:
-        font = font_at_size(max(8, round(2.6 * dpi / MM_PER_INCH)))
-        text_y = y + card_h_px + bleed_px + round(0.5 * dpi / MM_PER_INCH)
-        draw = ImageDraw.Draw(page)
-        draw.text((x + card_w_px // 2, text_y), label, fill="black", font=font, anchor="mt")
 
 
 def _preload_preview_images(page_items, settings, size_px, image_cache):
@@ -242,25 +201,24 @@ def _preload_preview_images(page_items, settings, size_px, image_cache):
     return images, failures
 
 
-def render_page(settings, layout, page_items, dpi=96, back_path=None, is_preview=False, image_cache=None):
+def render_page(settings, layout, page_items, dpi=96, is_preview=False, image_cache=None):
     page_w = round(layout["page_width"] * dpi / MM_PER_INCH)
     page_h = round(layout["page_height"] * dpi / MM_PER_INCH)
     page = Image.new("RGB", (page_w, page_h), "white")
     card_w = round(float(settings["card_width"]) * dpi / MM_PER_INCH)
     card_h = round(float(settings["card_height"]) * dpi / MM_PER_INCH)
-    label_h = round(layout["label_height"] * dpi / MM_PER_INCH)
     bleed_px = round(layout["bleed"] * dpi / MM_PER_INCH)
     row_count = math.ceil(len(page_items) / layout["columns"]) if page_items else 0
     preview_images = {}
     preview_failures = {}
-    if is_preview and not back_path:
+    if is_preview:
         preview_images, preview_failures = _preload_preview_images(
             page_items,
             settings,
             (card_w, card_h),
             image_cache,
         )
-    for index, (card, copy_number) in enumerate(page_items):
+    for index, (card, _copy_number) in enumerate(page_items):
         row, column = divmod(index, layout["columns"])
         x = round(layout["column_positions"][column] * dpi / MM_PER_INCH) + bleed_px
         y = round(layout["row_positions"][row] * dpi / MM_PER_INCH) + bleed_px
@@ -271,9 +229,6 @@ def render_page(settings, layout, page_items, dpi=96, back_path=None, is_preview
             row == row_count - 1,
             column == 0,
         )
-        label = os.path.splitext(os.path.basename(card.path))[0]
-        if card.count > 1:
-            label += " ({}/{})".format(copy_number, card.count)
         try:
             if index in preview_failures:
                 raise preview_failures[index]
@@ -286,8 +241,6 @@ def render_page(settings, layout, page_items, dpi=96, back_path=None, is_preview
                 card_h,
                 settings,
                 dpi,
-                label,
-                back_path,
                 trim_sides,
                 image_cache,
                 is_preview,

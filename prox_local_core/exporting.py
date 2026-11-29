@@ -31,11 +31,6 @@ class ExportMixin:
             try:
                 with Image.open(card.path) as image:
                     width, height = image.size
-                if card.crop:
-                    width *= card.crop[2] - card.crop[0]
-                    height *= card.crop[3] - card.crop[1]
-                if card.rotation in (90, 270):
-                    width, height = height, width
                 if width < required_w or height < required_h:
                     warnings.append(
                         "{} ({}×{}, needs about {}×{})".format(
@@ -83,7 +78,7 @@ class ExportMixin:
         try:
             items = self.expanded_cards()
             layout = layout_for(settings, len(items))
-            total_pages = layout["pages"] * (2 if self.back_path else 1)
+            total_pages = layout["pages"]
             progress_dialog = self._export_progress_dialog(total_pages)
         except (OSError, ValueError) as error:
             QMessageBox.critical(self, "PDF export failed", str(error))
@@ -91,19 +86,17 @@ class ExportMixin:
 
         self.status.setText("Exporting PDF")
         export_events = queue.Queue()
-        back_path = self.back_path
 
         def export():
             completed_pages = 0
 
-            def render_and_report(page_items, page_back_path=None):
+            def render_and_report(page_items):
                 nonlocal completed_pages
                 page = render_page(
                     settings,
                     layout,
                     page_items,
                     dpi=settings["dpi"],
-                    back_path=page_back_path,
                 )
                 completed_pages += 1
                 export_events.put(("progress", completed_pages))
@@ -115,8 +108,6 @@ class ExportMixin:
                         page_index * layout["capacity"] : (page_index + 1) * layout["capacity"]
                     ]
                     yield render_and_report(page_items)
-                    if back_path:
-                        yield render_and_report(page_items, back_path)
 
             try:
                 page_iterator = pages()

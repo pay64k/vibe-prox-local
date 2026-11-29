@@ -40,14 +40,11 @@ DEFAULTS = {
     "row_offsets": [],
     "bleed": 1.0,
     "dpi": 1200,
-    "fit_mode": "Fill (crop)",
     "rounded": False,
     "round_radius": 3.0,
-    "trim_marks": True,
-    "trim_mark_width": 10,
-    "show_labels": False,
+    "cut_lines": True,
+    "cut_line_width": 10,
     "sort_by_name": False,
-    "dark_mode": True,
 }
 
 
@@ -55,8 +52,6 @@ DEFAULTS = {
 class Card:
     path: str
     count: int = 1
-    rotation: int = 0
-    crop: tuple = None
 
 
 def page_dimensions(settings):
@@ -92,9 +87,8 @@ def layout_for(settings, item_count):
     bleed = max(0.0, float(settings["bleed"]))
     card_width = float(settings["card_width"])
     card_height = float(settings["card_height"])
-    label_height = 5.0 if settings["show_labels"] else 0.0
     slot_width = card_width + 2 * bleed
-    slot_height = card_height + 2 * bleed + label_height
+    slot_height = card_height + 2 * bleed
     usable_width = page_width - 2 * margin
     usable_height = page_height - 2 * margin
     if usable_width < slot_width or usable_height < slot_height:
@@ -141,6 +135,5 @@ def layout_for(settings, item_count):
         "start_y": start_y,
         "column_positions": column_positions,
         "row_positions": row_positions,
-        "label_height": label_height,
         "bleed": bleed,
     }

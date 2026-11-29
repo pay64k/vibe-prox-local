@@ -33,7 +33,7 @@ Or, with Just installed, run `just test`.
 
 - `prox_local.py` is the desktop launcher and compatibility entry point.
 - `prox_local_core/config.py` and `rendering.py` contain card settings, layout calculations, and image/PDF rendering.
-- `prox_local_core/ui.py`, `theme.py`, `preview.py`, and `dialogs.py` contain the window widgets, visual styling, preview interactions, and crop dialog.
+- `prox_local_core/ui.py`, `theme.py`, and `preview.py` contain the window widgets, dark styling, and preview interactions.
 - `prox_local_core/library.py`, `projects.py`, and `exporting.py` contain card management, project persistence, and PDF export.
 - `prox_local_core/app.py` composes those responsibilities into the application class.
 
@@ -44,10 +44,10 @@ Or, with Just installed, run `just test`.
 - Set standard/custom card dimensions, paper size, orientation, margins, card gap, and individual row/column offsets in millimeters.
 - Automatically paginate and export at a selectable DPI with page-level progress feedback; preview sheets are cached and prefetched in the background for responsive browsing.
 - Save and reopen project files (`.proxlocal.json`).
-- Crop images, rotate or duplicate cards, and set copy counts by right-clicking a card in the preview or its list row (quick choices 1–4; Other accepts 5–60).
-- Configure edge-extended bleed outside the unchanged trim size, trim marks, rounded corners, and an optional card-back image.
-- Add printed filename labels, sort by name, and use undo/redo shortcuts.
-- Use a dark charcoal theme with periwinkle controls and a pink PDF export action by default; toggle dark mode off for the light palette.
+- The card library shows each card's quantity. Right-click a card in the preview to set 1–4 copies or choose a custom amount from 5–60. Duplicate or remove cards, reorder them in the preview, and use undo/redo shortcuts.
+- Images are fitted inside the card without cropping. Configure edge-extended bleed outside the unchanged trim size, cut lines, and rounded corners.
+- Sort by name and export print-ready PDF sheets with cut lines.
+- Use the fixed dark charcoal theme with periwinkle controls and a pink PDF export action.
 
 New projects default to 0 mm margins, 0 mm card gap, 0 mm row/column offsets, 1 mm bleed, 1200 DPI, and 10 px cut lines. Export supports 72–1200 DPI; outside-only cut lines extend to the paper edges. Cut-line width is adjustable from 1–20 px.
 

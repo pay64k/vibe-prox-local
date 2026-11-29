@@ -19,7 +19,6 @@ from prox_local_core.config import (
     layout_for,
     page_dimensions,
 )
-from prox_local_core.dialogs import CropDialog
 from prox_local_core.rendering import (
     draw_card,
     extend_image_edges,
