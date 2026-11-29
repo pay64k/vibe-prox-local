@@ -13,6 +13,7 @@ Launch with `py -3.15 prox_local.py` or `start.bat`; with Just installed, `just 
 - `prox_local.py`: desktop launcher and compatibility exports.
 - `prox_local_core/app.py`: application state and composition of the mixins.
 - `prox_local_core/config.py`: app name/version, defaults, card and paper dimensions, grid layout, and position validation. The root `VERSION` file is the single release-version source and is included in PyInstaller builds.
+- `.github/workflows/release.yml`: pull requests run tests and build the Windows executable; a matching `v<VERSION>` tag additionally packages it and publishes a GitHub Release.
 - `prox_local_core/ui.py`, `theme.py`, `dialogs.py`: Tkinter widgets, styling, and crop dialog.
 - `prox_local_core/preview.py`: preview rendering jobs, caching, scrolling, hit testing, and card dragging.
 - `prox_local_core/rendering.py`: image preparation, page rendering, bleed, and trim marks.
@@ -59,5 +60,6 @@ This is a desktop application, not a website. Preserve the existing visual style
 - Update this guide in the same change whenever a durable behavior, default, architecture boundary, project setting, or development command changes.
 - Keep `README.md` focused on running the app and user-facing features; link to this guide for implementation and behavior details.
 - Keep `justfile` recipes and `requirements-build.txt` in sync when changing run, test, or executable packaging workflows.
+- Publish releases by pushing a `v<VERSION>` tag; the GitHub Actions workflow verifies it against the root `VERSION` file before building or publishing.
 - Add or update focused tests for behavior changes. Run `python -m unittest discover -s tests -v` before considering a code change complete.
 - Keep `.gitignore` focused on generated caches, environments, build/test output, and OS files. Do not ignore user PDFs or project files by default.

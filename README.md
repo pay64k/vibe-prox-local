@@ -17,6 +17,8 @@ With Just installed, `just run` installs the runtime dependencies first, then la
 
 The release version is stored in [VERSION](VERSION). On Windows, run `just build` to install runtime and build dependencies, then package the app with PyInstaller. The build runs `just init` first and includes the version in the release folder and executable name, such as `dist/ProxLocal-1.0.0/ProxLocal-1.0.0.exe`.
 
+To publish a release, push a tag matching the version with a `v` prefix (for example, `v1.0.0`). GitHub Actions checks that the tag matches `VERSION`, runs the tests, builds the Windows executable, and attaches a zip of the packaged app to the GitHub Release.
+
 ## Tests
 
 Run the saved regression tests with:
