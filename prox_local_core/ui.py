@@ -1,105 +1,126 @@
 import math
-import tkinter as tk
-from tkinter import messagebox, ttk
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDoubleSpinBox,
+    QFormLayout,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMenu,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from .config import APP_VERSION, CARD_PRESETS, DEFAULTS, MAX_CARD_COPIES, PAPER_SIZES, layout_for
+from .preview import PreviewCanvas
 
 
 class UIMixin:
     def _build_ui(self):
         self.vars = {}
-        header = ttk.Frame(self.root, style="Header.TFrame", padding=(20, 12))
-        header.pack(fill="x")
-        brand = ttk.Frame(header, style="Header.TFrame")
-        brand.pack(side="left")
-        self.brand_badge = ttk.Label(brand, text="PX", style="BrandMark.TLabel")
-        self.brand_badge.pack(side="left", padx=(0, 11))
-        brand_text = ttk.Frame(brand, style="Header.TFrame")
-        brand_text.pack(side="left")
-        ttk.Label(brand_text, text="PROX LOCAL v{}".format(APP_VERSION), style="Brand.TLabel").pack(anchor="w")
-        ttk.Label(brand_text, text="CARD PRINT STUDIO", style="HeaderEyebrow.TLabel").pack(
-            anchor="w", pady=(1, 0)
-        )
+        self.setObjectName("MainWindow")
+        central = QWidget(self)
+        root_layout = QVBoxLayout(central)
+        root_layout.setContentsMargins(14, 12, 14, 14)
+        root_layout.setSpacing(12)
+        self.setCentralWidget(central)
 
-        self.status = tk.StringVar(value="READY")
-        ttk.Label(header, textvariable=self.status, style="Status.TLabel").pack(side="right", padx=(14, 0))
-        toolbar = ttk.Frame(header, style="Header.TFrame")
-        toolbar.pack(side="right")
-        for text, command, style_name in (
-            ("Add cards", self.import_files, "TButton"),
-            ("Add folder", self.import_folder, "TButton"),
-            ("Open project", self.open_project, "TButton"),
-            ("Save project", self.save_project, "TButton"),
-            ("Export PDF", self.export_pdf, "Accent.TButton"),
+        header = QFrame(objectName="Header")
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(16, 10, 16, 10)
+        header_layout.setSpacing(9)
+        badge = QLabel("PX", objectName="BrandMark")
+        header_layout.addWidget(badge)
+        brand_stack = QVBoxLayout()
+        brand_stack.setSpacing(1)
+        brand = QLabel("PROX LOCAL v{}".format(APP_VERSION), objectName="Brand")
+        eyebrow = QLabel("CARD PRINT STUDIO", objectName="Eyebrow")
+        brand_stack.addWidget(brand)
+        brand_stack.addWidget(eyebrow)
+        header_layout.addLayout(brand_stack)
+        header_layout.addStretch(1)
+        self.status = QLabel("READY", objectName="Status")
+        header_layout.addWidget(self.status)
+        for text, command, object_name in (
+            ("Add cards", self.import_files, ""),
+            ("Add folder", self.import_folder, ""),
+            ("Open project", self.open_project, ""),
+            ("Save project", self.save_project, ""),
+            ("Export PDF", self.export_pdf, "PrimaryButton"),
         ):
-            ttk.Button(toolbar, text=text, command=command, style=style_name).pack(side="left", padx=(0, 6))
-        ttk.Separator(self.root, orient="horizontal").pack(fill="x")
+            button = QPushButton(text)
+            button.setObjectName(object_name)
+            button.clicked.connect(command)
+            header_layout.addWidget(button)
+        root_layout.addWidget(header)
 
-        body = ttk.Panedwindow(self.root, orient="horizontal", style="Workspace.TPanedwindow")
-        body.pack(fill="both", expand=True, padx=14, pady=14)
-        left = ttk.Frame(body, style="Sidebar.TFrame", padding=12)
-        right = ttk.Frame(body, style="Preview.TFrame", padding=10)
-        body.add(left, weight=0)
-        body.add(right, weight=1)
-        left.configure(width=370)
+        workspace = QFrame()
+        workspace_layout = QHBoxLayout(workspace)
+        workspace_layout.setContentsMargins(0, 0, 0, 0)
+        workspace_layout.setSpacing(12)
+        root_layout.addWidget(workspace, 1)
 
-        sidebar_heading = ttk.Frame(left, style="Sidebar.TFrame", padding=(4, 4, 4, 12))
-        sidebar_heading.pack(fill="x")
-        heading_row = ttk.Frame(sidebar_heading, style="Sidebar.TFrame")
-        heading_row.pack(fill="x", pady=(4, 0))
-        ttk.Label(heading_row, text="Card library", style="SectionTitle.TLabel").pack(side="left")
-        self.library_summary = tk.StringVar(value="0 designs")
-        ttk.Label(heading_row, textvariable=self.library_summary, style="Muted.TLabel").pack(side="right")
+        sidebar = QFrame(objectName="Sidebar")
+        sidebar.setMinimumWidth(330)
+        sidebar.setMaximumWidth(440)
+        sidebar_layout = QVBoxLayout(sidebar)
+        sidebar_layout.setContentsMargins(14, 14, 14, 14)
+        heading = QHBoxLayout()
+        heading.addWidget(QLabel("Card library", objectName="SectionTitle"))
+        heading.addStretch(1)
+        self.library_summary = QLabel("0 designs")
+        self.library_summary.setObjectName("Eyebrow")
+        heading.addWidget(self.library_summary)
+        sidebar_layout.addLayout(heading)
 
-        notebook = ttk.Notebook(left, style="Workspace.TNotebook")
-        notebook.pack(fill="both", expand=True)
-        cards_tab = ttk.Frame(notebook, style="Panel.TFrame", padding=10)
-        layout_tab = ttk.Frame(notebook, style="Panel.TFrame", padding=10)
-        finish_tab = ttk.Frame(notebook, style="Panel.TFrame", padding=10)
-        notebook.add(cards_tab, text="Cards")
-        notebook.add(layout_tab, text="Sheet")
-        notebook.add(finish_tab, text="Finish")
+        self.notebook = QTabWidget()
+        cards_tab = QWidget()
+        cards_layout = QVBoxLayout(cards_tab)
+        cards_layout.setContentsMargins(10, 12, 10, 10)
+        cards_layout.setSpacing(9)
+        cards_layout.addWidget(QLabel("IMAGE FILES", objectName="Eyebrow"))
+        help_label = QLabel("Drop images or folders here. Right-click a card to set quantity.")
+        help_label.setWordWrap(True)
+        cards_layout.addWidget(help_label)
 
-        ttk.Label(cards_tab, text="IMAGE FILES", style="Eyebrow.TLabel").pack(anchor="w")
-        ttk.Label(
-            cards_tab,
-            text="Drop images or folders here. Right-click a card or row to set quantity.",
-            style="Help.TLabel",
-        ).pack(anchor="w", pady=(3, 8))
-        tree_frame = ttk.Frame(cards_tab, style="Panel.TFrame")
-        tree_frame.pack(fill="both", expand=True)
-        self.card_tree = ttk.Treeview(
-            tree_frame,
-            columns=("copies", "size"),
-            show="tree headings",
-            height=12,
-            style="Cards.Treeview",
-        )
-        self.card_tree.heading("#0", text="Image")
-        self.card_tree.heading("copies", text="Qty")
-        self.card_tree.heading("size", text="Pixels")
-        self.card_tree.column("#0", width=155, minwidth=95, stretch=True)
-        self.card_tree.column("copies", width=42, minwidth=38, anchor="center", stretch=False)
-        self.card_tree.column("size", width=74, minwidth=60, anchor="center", stretch=False)
-        scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=self.card_tree.yview)
-        self.card_tree.configure(yscrollcommand=scrollbar.set)
-        self.card_tree.pack(side="left", fill="both", expand=True)
-        scrollbar.pack(side="right", fill="y")
-        self.card_tree.bind("<<TreeviewSelect>>", lambda _e: self.update_card_actions())
-        self.card_tree.bind("<Button-3>", self.show_card_context_menu)
-        self.card_menu = tk.Menu(self.root, tearoff=False)
+        from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidget
+
+        self.card_tree = QTableWidget(0, 3)
+        self.card_tree.setHorizontalHeaderLabels(("Image", "Qty", "Pixels"))
+        self.card_tree.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.card_tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.card_tree.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.card_tree.setAlternatingRowColors(True)
+        self.card_tree.verticalHeader().hide()
+        self.card_tree.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.card_tree.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.card_tree.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.card_tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.card_tree.customContextMenuRequested.connect(self.show_card_context_menu)
+        self.card_tree.itemSelectionChanged.connect(self.update_card_actions)
+        cards_layout.addWidget(self.card_tree, 1)
+        self.card_menu = QMenu(self)
         for amount in range(1, 5):
-            self.card_menu.add_command(
-                label=str(amount),
-                command=lambda value=amount: self.set_selected_count(value),
-            )
-        self.card_menu.add_command(label="Other", command=self.prompt_card_amount)
+            action = self.card_menu.addAction(str(amount))
+            action.triggered.connect(lambda _checked=False, value=amount: self.set_selected_count(value))
+        self.card_menu.addSeparator()
+        other_amount = self.card_menu.addAction("Other…")
+        other_amount.triggered.connect(self.prompt_card_amount)
 
-        actions = ttk.Frame(cards_tab, style="Panel.TFrame")
-        actions.pack(fill="x", pady=(10, 4))
-        for column in range(2):
-            actions.columnconfigure(column, weight=1)
-        for index, (text, command) in enumerate(
+        actions = QGridLayout()
+        actions.setSpacing(6)
+        for index, (text, callback) in enumerate(
             (
                 ("Crop", self.crop_selected),
                 ("Rotate", self.rotate_selected),
@@ -107,222 +128,196 @@ class UIMixin:
                 ("Remove", self.delete_selected),
             )
         ):
-            ttk.Button(actions, text=text, command=command, style="Tool.TButton").grid(
-                row=index // 2, column=index % 2, sticky="ew", padx=3, pady=3
-            )
-        ttk.Button(
-            actions,
-            text="Clear all cards",
-            command=self.clear_all_cards,
-            style="Tool.TButton",
-        ).grid(row=2, column=0, columnspan=2, sticky="ew", padx=3, pady=3)
-        count_row = ttk.Frame(cards_tab, style="Panel.TFrame", padding=(3, 8, 3, 2))
-        count_row.pack(fill="x")
-        ttk.Label(count_row, text="Copies in print run", style="Body.TLabel").pack(side="left")
-        self.count_var = tk.StringVar(value="1")
-        self.count_entry = ttk.Spinbox(
-            count_row,
-            from_=1,
-            to=MAX_CARD_COPIES,
-            width=5,
-            textvariable=self.count_var,
-            command=self.set_count,
-            style="TSpinbox",
-        )
-        self.count_entry.pack(side="right")
-        self.count_entry.bind("<Return>", lambda _e: self.set_count())
-        self.count_entry.bind("<FocusOut>", lambda _e: self.set_count())
+            button = QPushButton(text)
+            button.clicked.connect(callback)
+            actions.addWidget(button, index // 2, index % 2)
+        clear_button = QPushButton("Clear all cards")
+        clear_button.clicked.connect(self.clear_all_cards)
+        actions.addWidget(clear_button, 2, 0, 1, 2)
+        cards_layout.addLayout(actions)
+        count_row = QHBoxLayout()
+        count_row.addWidget(QLabel("Copies in print run"))
+        self.count_var = QSpinBox()
+        self.count_var.setRange(1, MAX_CARD_COPIES)
+        self.count_var.valueChanged.connect(self.set_count)
+        count_row.addWidget(self.count_var)
+        cards_layout.addLayout(count_row)
+        self.notebook.addTab(cards_tab, "Cards")
 
-        card_group = ttk.LabelFrame(layout_tab, text="CARD FORMAT", padding=8, style="Section.TLabelframe")
-        card_group.pack(fill="x", pady=(0, 10))
-        self._combo_row(
-            card_group,
-            "Preset",
-            "card_preset",
-            tuple(CARD_PRESETS),
-            "Poker / Standard (63 x 88 mm)",
-        )
-        self.vars["card_preset"].trace_add("write", self.preset_changed)
-        self._entry_row(card_group, "Width (mm)", "card_width", self.settings["card_width"])
-        self._entry_row(card_group, "Height (mm)", "card_height", self.settings["card_height"])
-        paper_group = ttk.LabelFrame(layout_tab, text="PAPER & PLACEMENT", padding=8, style="Section.TLabelframe")
-        paper_group.pack(fill="x")
-        self._combo_row(paper_group, "Paper", "paper", tuple(PAPER_SIZES), self.settings["paper"])
-        self._combo_row(
-            paper_group,
-            "Orientation",
-            "orientation",
-            ("Portrait", "Landscape"),
-            self.settings["orientation"],
-        )
-        self._entry_row(paper_group, "Margin (mm)", "margin", self.settings["margin"])
-        self._entry_row(paper_group, "Card gap (mm)", "gap", self.settings["gap"])
-        ttk.Button(
-            paper_group,
-            text="Adjust row/column offsets...",
-            command=self.adjust_row_column_offsets,
-            style="Tool.TButton",
-        ).pack(fill="x", pady=(6, 2))
-        ttk.Label(
-            paper_group,
-            text="Offsets move whole rows/columns in mm on every page.",
-            style="PanelMuted.TLabel",
-        ).pack(anchor="w", pady=(2, 0))
+        layout_tab = self._settings_tab()
+        self.notebook.addTab(layout_tab, "Sheet")
+        finish_tab = self._finish_tab()
+        self.notebook.addTab(finish_tab, "Finish")
+        sidebar_layout.addWidget(self.notebook, 1)
+        workspace_layout.addWidget(sidebar)
 
-        image_group = ttk.LabelFrame(finish_tab, text="IMAGE TREATMENT", padding=8, style="Section.TLabelframe")
-        image_group.pack(fill="x", pady=(0, 10))
-        self._entry_row(image_group, "Bleed (mm)", "bleed", self.settings["bleed"])
-        self._combo_row(
-            image_group,
-            "Image fit",
-            "fit_mode",
-            ("Fill (crop)", "Fit (contain)"),
-            self.settings["fit_mode"],
-        )
-        self._check_row(image_group, "Rounded corners", "rounded", self.settings["rounded"])
-        self._entry_row(image_group, "Corner radius (mm)", "round_radius", self.settings["round_radius"])
-        print_group = ttk.LabelFrame(finish_tab, text="PRINT OPTIONS", padding=8, style="Section.TLabelframe")
-        print_group.pack(fill="x", pady=(0, 10))
-        self._entry_row(print_group, "Export DPI", "dpi", self.settings["dpi"])
-        self._check_row(print_group, "Trim marks", "trim_marks", self.settings["trim_marks"])
-        self._entry_row(
-            print_group,
-            "Cut line width (px)",
-            "trim_mark_width",
-            self.settings["trim_mark_width"],
-        )
-        self._check_row(print_group, "Print name labels", "show_labels", self.settings["show_labels"])
-        self._check_row(print_group, "Sort by name", "sort_by_name", self.settings["sort_by_name"])
-        self._check_row(finish_tab, "Dark mode", "dark_mode", self.settings["dark_mode"])
-        back_row = ttk.Frame(finish_tab, style="Panel.TFrame", padding=(0, 8, 0, 0))
-        back_row.pack(fill="x")
-        ttk.Button(back_row, text="Set card back…", command=self.set_back, style="Tool.TButton").pack(
-            side="left"
-        )
-        self.back_label = ttk.Label(back_row, text="None", style="PanelMuted.TLabel", width=20)
-        self.back_label.pack(side="right", padx=(6, 0))
+        preview_panel = QFrame(objectName="PreviewPanel")
+        preview_layout = QVBoxLayout(preview_panel)
+        preview_layout.setContentsMargins(15, 14, 15, 12)
+        preview_layout.setSpacing(10)
+        preview_header = QHBoxLayout()
+        preview_header.addWidget(QLabel("Print preview", objectName="SectionTitle"))
+        preview_header.addStretch(1)
+        self.layout_summary = QLabel("")
+        preview_header.addWidget(self.layout_summary)
+        self.page_info = QLabel("")
+        self.page_info.setObjectName("PageBadge")
+        preview_header.addWidget(self.page_info)
+        preview_layout.addLayout(preview_header)
+        self.canvas = PreviewCanvas(self, preview_panel)
+        preview_layout.addWidget(self.canvas, 1)
+        footer = QHBoxLayout()
+        footer.addWidget(QLabel("DRAG CARDS TO REORDER", objectName="Eyebrow"))
+        footer.addStretch(1)
+        previous = QPushButton("←  Previous")
+        previous.clicked.connect(lambda: self.change_page(-1))
+        following = QPushButton("Next  →")
+        following.clicked.connect(lambda: self.change_page(1))
+        footer.addWidget(previous)
+        footer.addWidget(following)
+        preview_layout.addLayout(footer)
+        workspace_layout.addWidget(preview_panel, 1)
 
-        for key in (
-            "card_width",
-            "card_height",
-            "margin",
-            "gap",
-            "bleed",
-            "dpi",
-            "round_radius",
-            "trim_mark_width",
-        ):
-            self.vars[key].trace_add("write", self.settings_changed)
-        for key in (
-            "paper",
-            "orientation",
-            "fit_mode",
-            "rounded",
-            "trim_marks",
-            "show_labels",
-            "sort_by_name",
-            "dark_mode",
-        ):
-            self.vars[key].trace_add("write", self.settings_changed)
+    def _settings_tab(self):
+        tab = QWidget()
+        outer = QVBoxLayout(tab)
+        outer.setContentsMargins(8, 8, 8, 8)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(8, 6, 8, 8)
+        layout.setSpacing(12)
 
-        self.page_info = tk.StringVar(value="")
-        self.layout_summary = tk.StringVar(value="")
-        preview_header = ttk.Frame(right, style="Preview.TFrame", padding=(6, 4, 6, 12))
-        preview_header.pack(fill="x")
-        preview_titles = ttk.Frame(preview_header, style="Preview.TFrame")
-        preview_titles.pack(side="left")
-        ttk.Label(preview_titles, text="Print preview", style="PreviewTitle.TLabel").pack(
-            anchor="w", pady=(3, 0)
-        )
-        preview_details = ttk.Frame(preview_header, style="Preview.TFrame")
-        preview_details.pack(side="right")
-        ttk.Label(preview_details, textvariable=self.layout_summary, style="PreviewMuted.TLabel").pack(
-            side="top", anchor="e", pady=(0, 5)
-        )
-        ttk.Label(preview_details, textvariable=self.page_info, style="PageBadge.TLabel").pack(
-            side="right"
-        )
-        ttk.Separator(right, orient="horizontal").pack(fill="x", padx=6)
+        card_group, card_form = self._form_group("CARD FORMAT")
+        self._combo_row(card_form, "Preset", "card_preset", tuple(CARD_PRESETS), "Poker / Standard (63 x 88 mm)")
+        self._entry_row(card_form, "Width (mm)", "card_width", self.settings["card_width"])
+        self._entry_row(card_form, "Height (mm)", "card_height", self.settings["card_height"])
+        layout.addWidget(card_group)
 
-        self.canvas = tk.Canvas(right, background="#172122", highlightthickness=0, bd=0)
-        self.canvas.pack(fill="both", expand=True)
-        self.canvas.bind("<Configure>", self.schedule_redraw)
-        self.canvas.bind("<ButtonPress-1>", self.drag_start)
-        self.canvas.bind("<ButtonRelease-1>", self.drag_end)
-        self.canvas.bind("<Button-3>", self.show_preview_context_menu)
-        self.canvas.bind("<MouseWheel>", self.preview_mousewheel)
-        self.canvas.bind("<Button-4>", self.preview_mousewheel)
-        self.canvas.bind("<Button-5>", self.preview_mousewheel)
-        self._drag_item = None
-        self._drag_start_index = None
-        footer = ttk.Frame(right, style="Preview.TFrame", padding=(6, 10, 6, 2))
-        footer.pack(fill="x")
-        ttk.Label(footer, text="DRAG CARDS TO REORDER", style="Eyebrow.TLabel").pack(side="left")
-        page_controls = ttk.Frame(footer, style="Preview.TFrame")
-        page_controls.pack(side="right")
-        ttk.Button(
-            page_controls,
-            text="←  Previous",
-            command=lambda: self.change_page(-1),
-            style="Tool.TButton",
-        ).pack(side="left", padx=(0, 6))
-        ttk.Button(
-            page_controls,
-            text="Next  →",
-            command=lambda: self.change_page(1),
-            style="Tool.TButton",
-        ).pack(side="left")
+        paper_group, paper_form = self._form_group("PAPER & PLACEMENT")
+        self._combo_row(paper_form, "Paper", "paper", tuple(PAPER_SIZES), self.settings["paper"])
+        self._combo_row(paper_form, "Orientation", "orientation", ("Portrait", "Landscape"), self.settings["orientation"])
+        self._entry_row(paper_form, "Margin (mm)", "margin", self.settings["margin"])
+        self._entry_row(paper_form, "Card gap (mm)", "gap", self.settings["gap"])
+        offsets = QPushButton("Adjust row/column offsets…")
+        offsets.clicked.connect(self.adjust_row_column_offsets)
+        paper_form.addRow(offsets)
+        note = QLabel("Offsets move whole rows/columns in mm on every page.")
+        note.setWordWrap(True)
+        paper_form.addRow(note)
+        layout.addWidget(paper_group)
+        layout.addStretch(1)
+        scroll.setWidget(content)
+        outer.addWidget(scroll)
+        return tab
+
+    def _finish_tab(self):
+        tab = QWidget()
+        outer = QVBoxLayout(tab)
+        outer.setContentsMargins(8, 8, 8, 8)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(8, 6, 8, 8)
+        layout.setSpacing(12)
+
+        image_group, image_form = self._form_group("IMAGE TREATMENT")
+        self._entry_row(image_form, "Bleed (mm)", "bleed", self.settings["bleed"])
+        self._combo_row(image_form, "Image fit", "fit_mode", ("Fill (crop)", "Fit (contain)"), self.settings["fit_mode"])
+        self._check_row(image_form, "Rounded corners", "rounded", self.settings["rounded"])
+        self._entry_row(image_form, "Corner radius (mm)", "round_radius", self.settings["round_radius"])
+        layout.addWidget(image_group)
+
+        print_group, print_form = self._form_group("PRINT OPTIONS")
+        self._entry_row(print_form, "Export DPI", "dpi", self.settings["dpi"])
+        self._check_row(print_form, "Trim marks", "trim_marks", self.settings["trim_marks"])
+        self._entry_row(print_form, "Cut line width (px)", "trim_mark_width", self.settings["trim_mark_width"])
+        self._check_row(print_form, "Print name labels", "show_labels", self.settings["show_labels"])
+        self._check_row(print_form, "Sort by name", "sort_by_name", self.settings["sort_by_name"])
+        self._check_row(print_form, "Dark mode", "dark_mode", self.settings["dark_mode"])
+        layout.addWidget(print_group)
+
+        back_row = QHBoxLayout()
+        back_button = QPushButton("Set card back…")
+        back_button.clicked.connect(self.set_back)
+        self.back_label = QLabel("None")
+        self.back_label.setWordWrap(True)
+        back_row.addWidget(back_button)
+        back_row.addWidget(self.back_label, 1)
+        layout.addLayout(back_row)
+        layout.addStretch(1)
+        scroll.setWidget(content)
+        outer.addWidget(scroll)
+        return tab
+
+    @staticmethod
+    def _form_group(title):
+        group = QFrame(objectName="Panel")
+        layout = QFormLayout(group)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setHorizontalSpacing(12)
+        layout.setVerticalSpacing(9)
+        label = QLabel(title, objectName="Eyebrow")
+        layout.addRow(label)
+        return group, layout
 
     def _combo_row(self, parent, title, key, values, initial):
-        frame = ttk.Frame(parent, style="Panel.TFrame")
-        frame.pack(fill="x", pady=2)
-        ttk.Label(frame, text=title, width=14, style="Body.TLabel").pack(side="left")
-        var = tk.StringVar(value=initial)
-        ttk.Combobox(
-            frame,
-            textvariable=var,
-            values=values,
-            state="readonly",
-            width=20,
-            style="TCombobox",
-        ).pack(side="right", fill="x", expand=True)
-        self.vars[key] = var
+        combo = QComboBox()
+        combo.addItems(values)
+        combo.setCurrentText(str(initial))
+        parent.addRow(title, combo)
+        self.vars[key] = combo
+        if key == "card_preset":
+            combo.currentTextChanged.connect(self.preset_changed)
+        else:
+            combo.currentTextChanged.connect(self.settings_changed)
 
     def _entry_row(self, parent, title, key, initial):
-        frame = ttk.Frame(parent, style="Panel.TFrame")
-        frame.pack(fill="x", pady=2)
-        ttk.Label(frame, text=title, width=14, style="Body.TLabel").pack(side="left")
-        var = tk.StringVar(value=str(initial))
-        entry = ttk.Entry(frame, textvariable=var, width=10, style="TEntry")
-        entry.pack(side="right", fill="x", expand=True)
-        entry.bind("<FocusOut>", lambda _e: self.commit_entry(key))
-        entry.bind("<Return>", lambda _e: self.commit_entry(key))
-        self.vars[key] = var
+        entry = QLineEdit(str(initial))
+        parent.addRow(title, entry)
+        self.vars[key] = entry
+        entry.editingFinished.connect(lambda k=key: self.commit_entry(k))
+
+    def _check_row(self, parent, title, key, initial):
+        checkbox = QCheckBox(title)
+        checkbox.setChecked(bool(initial))
+        parent.addRow(checkbox)
+        self.vars[key] = checkbox
+        checkbox.toggled.connect(self.settings_changed)
 
     def commit_entry(self, key):
         if key in ("card_width", "card_height") and not self._building:
-            self.vars["card_preset"].set("Custom")
+            self.vars["card_preset"].setCurrentText("Custom")
         self.settings_changed()
 
-    def _check_row(self, parent, title, key, initial):
-        var = tk.BooleanVar(value=initial)
-        ttk.Checkbutton(
-            parent,
-            text=title,
-            variable=var,
-            style="Option.TCheckbutton",
-        ).pack(anchor="w", pady=2)
-        self.vars[key] = var
+    def _widget_value(self, widget):
+        if isinstance(widget, QLineEdit):
+            return widget.text()
+        if isinstance(widget, QComboBox):
+            return widget.currentText()
+        if isinstance(widget, QCheckBox):
+            return widget.isChecked()
+        raise TypeError("Unsupported settings widget: {}".format(type(widget).__name__))
+
+    def _set_widget_value(self, widget, value):
+        if isinstance(widget, QLineEdit):
+            widget.setText(str(value))
+        elif isinstance(widget, QComboBox):
+            widget.setCurrentText(str(value))
+        elif isinstance(widget, QCheckBox):
+            widget.setChecked(bool(value))
 
     def read_settings(self):
         settings = {
             "column_offsets": list(self.settings.get("column_offsets", [])),
             "row_offsets": list(self.settings.get("row_offsets", [])),
         }
-        for key, var in self.vars.items():
+        for key, widget in self.vars.items():
             if key == "card_preset":
                 continue
-            value = var.get()
+            value = self._widget_value(widget)
             if key in ("card_width", "card_height", "margin", "gap", "bleed", "round_radius"):
                 value = float(value)
                 if not math.isfinite(value):
@@ -347,151 +342,91 @@ class UIMixin:
             settings = self.read_settings()
             base_settings = dict(settings, column_offsets=[], row_offsets=[])
             layout = layout_for(base_settings, 1)
-        except (ValueError, tk.TclError) as error:
-            messagebox.showerror("Invalid layout", str(error))
+        except ValueError as error:
+            QMessageBox.critical(self, "Invalid layout", str(error))
             return
 
-        dialog = tk.Toplevel(self.root)
-        dialog.title("Row and column offsets")
-        dialog.transient(self.root)
-        dialog.geometry("390x470")
-        dialog.minsize(330, 300)
-        content = ttk.Frame(dialog, padding=12, style="Panel.TFrame")
-        content.pack(fill="both", expand=True)
-        ttk.Label(
-            content,
-            text=(
-                "Offsets move whole rows or columns from their normal positions. "
-                "Positive moves right/down; negative moves left/up. "
-                "Offsets apply by row/column number on every page."
-            ),
-            style="Help.TLabel",
-            wraplength=350,
-            justify="left",
-        ).pack(anchor="w", pady=(0, 8))
-        notebook = ttk.Notebook(content, style="Workspace.TNotebook")
-        notebook.pack(fill="both", expand=True)
-
-        column_vars = self._offset_editor_tab(
-            notebook,
-            "Columns",
-            "Column",
-            layout["columns"],
-            settings["column_offsets"],
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Row and column offsets")
+        dialog.resize(430, 500)
+        dialog.setModal(True)
+        content = QVBoxLayout(dialog)
+        explanation = QLabel(
+            "Offsets move whole rows or columns from their normal positions. "
+            "Positive moves right/down; negative moves left/up. "
+            "Offsets apply by row/column number on every page."
         )
-        row_vars = self._offset_editor_tab(
-            notebook,
-            "Rows",
-            "Row",
-            layout["rows"],
-            settings["row_offsets"],
+        explanation.setWordWrap(True)
+        content.addWidget(explanation)
+        notebook = QTabWidget()
+        content.addWidget(notebook, 1)
+        column_widgets = self._offset_editor_tab(
+            notebook, "Columns", "Column", layout["columns"], settings["column_offsets"]
         )
-
-        buttons = ttk.Frame(content, style="Panel.TFrame")
-        buttons.pack(fill="x", pady=(10, 0))
-        ttk.Button(
-            buttons,
-            text="Cancel",
-            command=dialog.destroy,
-            style="Tool.TButton",
-        ).pack(side="right")
+        row_widgets = self._offset_editor_tab(
+            notebook, "Rows", "Row", layout["rows"], settings["row_offsets"]
+        )
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(dialog.reject)
+        apply = QPushButton("Apply")
+        apply.setObjectName("AccentButton")
+        buttons.addWidget(cancel)
+        buttons.addWidget(apply)
+        content.addLayout(buttons)
 
         def save_offsets():
-            candidate = dict(settings)
-            for key, variables in (
-                ("column_offsets", column_vars),
-                ("row_offsets", row_vars),
-            ):
-                values = list(candidate[key])
-                if len(values) < len(variables):
-                    values.extend([0.0] * (len(variables) - len(values)))
-                axis = "Column" if key == "column_offsets" else "Row"
-                for index, variable in enumerate(variables):
-                    try:
-                        value = float(variable.get())
-                    except ValueError:
-                        messagebox.showerror(
-                            "Invalid offset",
-                            "{} {} offset must be a number in millimeters.".format(
-                                axis, index + 1
-                            ),
-                            parent=dialog,
-                        )
-                        return
-                    if not math.isfinite(value):
-                        messagebox.showerror(
-                            "Invalid offset",
-                            "{} {} offset must be a finite number.".format(
-                                axis, index + 1
-                            ),
-                            parent=dialog,
-                        )
-                        return
-                    values[index] = value
-                candidate[key] = values
-
             try:
-                layout_for(candidate, 1)
+                candidate = self._settings_with_offsets(
+                    settings,
+                    [widget.value() for widget in column_widgets],
+                    [widget.value() for widget in row_widgets],
+                )
             except ValueError as error:
-                messagebox.showerror("Invalid offsets", str(error), parent=dialog)
+                QMessageBox.critical(dialog, "Invalid offsets", str(error))
                 return
-
             self.settings = candidate
-            dialog.grab_release()
-            dialog.destroy()
             self.schedule_redraw()
+            dialog.accept()
 
-        ttk.Button(
-            buttons,
-            text="Apply",
-            command=save_offsets,
-            style="Accent.TButton",
-        ).pack(side="right", padx=(0, 6))
-        dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
-        dialog.grab_set()
+        apply.clicked.connect(save_offsets)
+        dialog.exec()
+
+    @staticmethod
+    def _settings_with_offsets(settings, column_values, row_values):
+        candidate = dict(settings)
+        for key, values in (
+            ("column_offsets", column_values),
+            ("row_offsets", row_values),
+        ):
+            updated = list(candidate[key])
+            updated.extend([0.0] * max(0, len(values) - len(updated)))
+            updated[: len(values)] = [float(value) for value in values]
+            candidate[key] = updated
+        layout_for(candidate, 1)
+        return candidate
 
     def _offset_editor_tab(self, notebook, title, axis, count, current_values):
-        tab = ttk.Frame(notebook, style="Panel.TFrame")
-        notebook.add(tab, text=title)
-        canvas = tk.Canvas(
-            tab,
-            background=self.palette["panel"],
-            highlightthickness=0,
-        )
-        scrollbar = ttk.Scrollbar(tab, orient="vertical", command=canvas.yview)
-        canvas.configure(yscrollcommand=scrollbar.set)
-        canvas.pack(side="left", fill="both", expand=True)
-        scrollbar.pack(side="right", fill="y")
-        entries = ttk.Frame(canvas, style="Panel.TFrame")
-        window_id = canvas.create_window((0, 0), window=entries, anchor="nw")
-        entries.bind(
-            "<Configure>",
-            lambda _event: canvas.configure(scrollregion=canvas.bbox("all")),
-        )
-        canvas.bind(
-            "<Configure>",
-            lambda event: canvas.itemconfigure(window_id, width=event.width),
-        )
-
-        variables = []
+        tab = QWidget()
+        notebook.addTab(tab, title)
+        layout = QVBoxLayout(tab)
+        layout.setContentsMargins(10, 10, 10, 10)
+        form = QFormLayout()
+        form.setVerticalSpacing(8)
+        widgets = []
         for index in range(count):
-            row = ttk.Frame(entries, style="Panel.TFrame")
-            row.pack(fill="x", pady=2)
-            ttk.Label(
-                row,
-                text="{} {} offset (mm)".format(axis, index + 1),
-                width=20,
-                style="Body.TLabel",
-            ).pack(side="left")
+            spin = QDoubleSpinBox()
+            spin.setRange(-10000, 10000)
+            spin.setDecimals(2)
+            spin.setSuffix(" mm")
             value = current_values[index] if index < len(current_values) else 0
-            variable = tk.StringVar(value=str(value))
-            ttk.Entry(row, textvariable=variable, width=12, style="TEntry").pack(
-                side="right",
-                fill="x",
-                expand=True,
-            )
-            variables.append(variable)
-        return variables
+            spin.setValue(float(value))
+            form.addRow("{} {} offset".format(axis, index + 1), spin)
+            widgets.append(spin)
+        layout.addLayout(form)
+        layout.addStretch(1)
+        return widgets
 
     def settings_changed(self, *_args):
         if self._building:
@@ -503,24 +438,24 @@ class UIMixin:
             if theme_changed:
                 self.apply_theme()
             self.schedule_redraw()
-        except (ValueError, tk.TclError):
-            self.status.set("Check the layout values")
+        except (ValueError, TypeError):
+            self.status.setText("Check the layout values")
 
     def schedule_redraw(self, *_args):
-        if self._redraw_after_id is not None:
-            self.root.after_cancel(self._redraw_after_id)
-        self._redraw_after_id = self.root.after(70, self._run_scheduled_redraw)
+        if self._redraw_timer is None:
+            self._redraw_timer = QTimer(self)
+            self._redraw_timer.setSingleShot(True)
+            self._redraw_timer.timeout.connect(self._run_scheduled_redraw)
+        self._redraw_timer.start(70)
 
     def _run_scheduled_redraw(self):
-        self._redraw_after_id = None
         self.redraw()
 
-    def preset_changed(self, *_args):
+    def preset_changed(self, value):
         if self._building:
             return
-        preset = self.vars["card_preset"].get()
-        if preset in CARD_PRESETS and preset != "Custom":
-            width, height = CARD_PRESETS[preset]
-            self.vars["card_width"].set(str(width))
-            self.vars["card_height"].set(str(height))
+        if value in CARD_PRESETS and value != "Custom":
+            width, height = CARD_PRESETS[value]
+            self.vars["card_width"].setText(str(width))
+            self.vars["card_height"].setText(str(height))
         self.settings_changed()

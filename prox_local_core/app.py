@@ -5,6 +5,10 @@ import threading
 from collections import OrderedDict
 from dataclasses import asdict
 
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import QMainWindow
+
 from .config import APP_NAME, APP_VERSION, DEFAULTS, Card
 from .exporting import ExportMixin
 from .library import CardLibraryMixin
@@ -14,12 +18,13 @@ from .theme import ThemeMixin
 from .ui import UIMixin
 
 
-class ProxLocalApp(UIMixin, ThemeMixin, CardLibraryMixin, ProjectMixin, PreviewMixin, ExportMixin):
-    def __init__(self, root):
-        self.root = root
-        self.root.title("{} v{}".format(APP_NAME, APP_VERSION))
-        self.root.geometry("1360x860")
-        self.root.minsize(1040, 700)
+class ProxLocalApp(QMainWindow, UIMixin, ThemeMixin, CardLibraryMixin, ProjectMixin, PreviewMixin, ExportMixin):
+    def __init__(self):
+        super().__init__()
+        self.root = self
+        self.setWindowTitle("{} v{}".format(APP_NAME, APP_VERSION))
+        self.resize(1360, 860)
+        self.setMinimumSize(1040, 700)
         self.settings = copy.deepcopy(DEFAULTS)
         self.cards = []
         self.back_path = None
@@ -35,25 +40,34 @@ class ProxLocalApp(UIMixin, ThemeMixin, CardLibraryMixin, ProjectMixin, PreviewM
         self._preview_job_lock = threading.Lock()
         self._preview_stop_event = threading.Event()
         self._preview_worker_threads = []
-        self._preview_poll_after_id = None
+        self._preview_poll_timer = None
         self._preview_job_sequence = 0
         self._preview_current_key = None
         self._image_size_cache = OrderedDict()
-        self._redraw_after_id = None
+        self._redraw_timer = None
         self._building = True
         self._build_ui()
-        self.root.bind("<Destroy>", self._stop_preview_worker, add="+")
-        self.register_drop_targets()
         self._building = False
         self.apply_theme()
         self.redraw()
-        self.root.bind("<Control-o>", lambda _e: self.import_files())
-        self.root.bind("<Control-s>", lambda _e: self.save_project())
-        self.root.bind("<Control-Shift-S>", lambda _e: self.save_project_as())
-        self.root.bind("<Control-e>", lambda _e: self.export_pdf())
-        self.root.bind("<Control-z>", lambda _e: self.undo())
-        self.root.bind("<Control-y>", lambda _e: self.redo())
-        self.root.bind("<Delete>", lambda _e: self.delete_selected())
+        self._install_shortcuts()
+        self.setAcceptDrops(True)
+
+    def _install_shortcuts(self):
+        shortcuts = (
+            ("Ctrl+O", self.import_files),
+            ("Ctrl+S", self.save_project),
+            ("Ctrl+Shift+S", self.save_project_as),
+            ("Ctrl+E", self.export_pdf),
+            ("Ctrl+Z", self.undo),
+            ("Ctrl+Y", self.redo),
+            ("Delete", self.delete_selected),
+        )
+        self.shortcuts = []
+        for sequence, callback in shortcuts:
+            shortcut = QShortcut(QKeySequence(sequence), self)
+            shortcut.activated.connect(callback)
+            self.shortcuts.append(shortcut)
 
     def snapshot(self):
         self.history.append(json.dumps({"cards": [asdict(card) for card in self.cards]}))
@@ -78,3 +92,18 @@ class ProxLocalApp(UIMixin, ThemeMixin, CardLibraryMixin, ProjectMixin, PreviewM
             return
         self.history.append(json.dumps({"cards": [asdict(card) for card in self.cards]}))
         self.restore_snapshot(self.redo_history.pop())
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event):
+        paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
+        self.add_paths(paths)
+        event.acceptProposedAction()
+
+    def closeEvent(self, event):
+        self._stop_preview_worker()
+        event.accept()

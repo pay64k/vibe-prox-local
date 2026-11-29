@@ -1,7 +1,8 @@
 """Compatibility entry point for the Prox Local desktop app."""
 
-from tkinter import filedialog, messagebox, simpledialog
-from tkinterdnd2 import DND_FILES, TkinterDnD
+import sys
+
+from PySide6.QtWidgets import QApplication
 
 from prox_local_core.app import ProxLocalApp
 from prox_local_core.config import (
@@ -29,10 +30,12 @@ from prox_local_core.rendering import (
 
 
 def main():
-    root = TkinterDnD.Tk()
-    ProxLocalApp(root)
-    root.mainloop()
+    application = QApplication.instance() or QApplication(sys.argv)
+    application.setApplicationName(APP_NAME)
+    window = ProxLocalApp()
+    window.show()
+    return application.exec()
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

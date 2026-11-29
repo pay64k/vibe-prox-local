@@ -37,8 +37,7 @@ jobs:
           $version = "${{ steps.version.outputs.version }}"
           python -m PyInstaller --noconfirm --clean --windowed `
             --name "ProxLocal-$version" `
-            --add-data "VERSION;." `
-            --collect-all tkinterdnd2 prox_local.py
+            --add-data "VERSION;." prox_local.py
 
       - name: Package release
         shell: pwsh

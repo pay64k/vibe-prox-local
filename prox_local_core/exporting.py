@@ -1,10 +1,10 @@
 import os
 import queue
 import threading
-import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image
+from PySide6.QtCore import QTimer, Qt
+from PySide6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog
 
 from .config import MM_PER_INCH, layout_for
 from .rendering import render_page
@@ -12,25 +12,16 @@ from .rendering import render_page
 
 class ExportMixin:
     def _export_progress_dialog(self, total_pages):
-        window = tk.Toplevel(self.root)
-        window.title("Exporting PDF")
-        window.transient(self.root)
-        window.resizable(False, False)
-        window.protocol("WM_DELETE_WINDOW", lambda: None)
-        frame = ttk.Frame(window, padding=(18, 14))
-        frame.pack(fill="both", expand=True)
-        message = tk.StringVar(value="Rendering PDF pages")
-        ttk.Label(frame, textvariable=message).pack(anchor="w", pady=(0, 10))
-        progress = ttk.Progressbar(
-            frame,
-            mode="determinate",
-            maximum=total_pages,
-            length=360,
-        )
-        progress.pack(fill="x")
-        window.update_idletasks()
-        window.grab_set()
-        return window, message, progress
+        dialog = QProgressDialog("Rendering PDF pages", "", 0, total_pages, self)
+        dialog.setWindowTitle("Exporting PDF")
+        dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        dialog.setCancelButton(None)
+        dialog.setAutoClose(False)
+        dialog.setAutoReset(False)
+        dialog.setMinimumDuration(0)
+        dialog.setMinimumWidth(390)
+        dialog.show()
+        return dialog
 
     def image_warnings(self):
         warnings = []
@@ -46,47 +37,59 @@ class ExportMixin:
                 if card.rotation in (90, 270):
                     width, height = height, width
                 if width < required_w or height < required_h:
-                    warnings.append("{} ({}×{}, needs about {}×{})".format(
-                        os.path.basename(card.path), round(width), round(height), round(required_w), round(required_h)
-                    ))
+                    warnings.append(
+                        "{} ({}×{}, needs about {}×{})".format(
+                            os.path.basename(card.path),
+                            round(width),
+                            round(height),
+                            round(required_w),
+                            round(required_h),
+                        )
+                    )
             except OSError:
                 warnings.append("{} (file unavailable)".format(os.path.basename(card.path)))
         return warnings
 
     def export_pdf(self):
         if not self.cards:
-            messagebox.showinfo("No cards", "Import at least one card image before exporting.")
+            QMessageBox.information(self, "No cards", "Import at least one card image before exporting.")
             return
         try:
             settings = self.read_settings()
-        except (ValueError, tk.TclError) as error:
-            messagebox.showerror("Invalid layout", str(error))
+        except (ValueError, TypeError) as error:
+            QMessageBox.critical(self, "Invalid layout", str(error))
             return
         warnings = self.image_warnings()
-        if warnings and not messagebox.askyesno(
+        if warnings and QMessageBox.question(
+            self,
             "Low-resolution images",
-            "Some images may print soft at {} DPI:\n\n{}\n\nExport anyway?".format(settings["dpi"], "\n".join(warnings[:8])),
-        ):
+            "Some images may print soft at {} DPI:\n\n{}\n\nExport anyway?".format(
+                settings["dpi"], "\n".join(warnings[:8])
+            ),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        ) != QMessageBox.StandardButton.Yes:
             return
-        path = filedialog.asksaveasfilename(
-            title="Export print-ready PDF",
-            defaultextension=".pdf",
-            filetypes=(("PDF document", "*.pdf"),),
+        path, _selected_filter = QFileDialog.getSaveFileName(
+            self,
+            "Export print-ready PDF",
+            "",
+            "PDF document (*.pdf)",
         )
         if not path:
             return
+        if not path.lower().endswith(".pdf"):
+            path += ".pdf"
         try:
             items = self.expanded_cards()
             layout = layout_for(settings, len(items))
             total_pages = layout["pages"] * (2 if self.back_path else 1)
-            progress_window, progress_message, progress_bar = self._export_progress_dialog(
-                total_pages
-            )
+            progress_dialog = self._export_progress_dialog(total_pages)
         except (OSError, ValueError) as error:
-            messagebox.showerror("PDF export failed", str(error))
+            QMessageBox.critical(self, "PDF export failed", str(error))
             return
 
-        self.status.set("Exporting PDF")
+        self.status.setText("Exporting PDF")
         export_events = queue.Queue()
         back_path = self.back_path
 
@@ -130,31 +133,27 @@ class ExportMixin:
             else:
                 export_events.put(("done", os.path.basename(path)))
 
-        def close_progress_dialog():
-            progress_window.grab_release()
-            progress_window.destroy()
-
         def poll_export():
             try:
                 event, value = export_events.get_nowait()
             except queue.Empty:
-                self.root.after(50, poll_export)
                 return
-
             if event == "progress":
-                progress_message.set(
-                    "Rendering PDF page {} of {}".format(value, total_pages)
-                )
-                progress_bar.configure(value=value)
-                self.root.after(50, poll_export)
-            elif event == "done":
-                self.status.set("PDF exported: {}".format(value))
-                close_progress_dialog()
+                progress_dialog.setLabelText("Rendering PDF page {} of {}".format(value, total_pages))
+                progress_dialog.setValue(value)
+                return
+            progress_timer.stop()
+            progress_dialog.close()
+            if event == "done":
+                self.status.setText("PDF exported: {}".format(value))
             else:
-                self.status.set("PDF export failed")
-                close_progress_dialog()
-                messagebox.showerror("PDF export failed", value)
+                self.status.setText("PDF export failed")
+                QMessageBox.critical(self, "PDF export failed", value)
 
+        progress_timer = QTimer(self)
+        progress_timer.timeout.connect(poll_export)
+        progress_timer.start(50)
+        self._export_progress_timer = progress_timer
         worker = threading.Thread(target=export, daemon=True)
+        self._export_worker = worker
         worker.start()
-        self.root.after(50, poll_export)

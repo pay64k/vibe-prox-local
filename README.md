@@ -1,6 +1,6 @@
 # Prox Local
 
-Prox Local is a desktop application for arranging local card images into print-ready PDF sheets. It runs on your computer and does not require a web service.
+Prox Local is a PySide6 desktop application for arranging local card images into print-ready PDF sheets. It runs on your computer and does not require a web service.
 
 ## Run
 

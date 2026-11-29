@@ -10,20 +10,19 @@ Launch with `py -3.15 prox_local.py` or `start.bat`; with Just installed, `just 
 
 ## Architecture
 
-- `prox_local.py`: desktop launcher and compatibility exports.
-- `prox_local_core/app.py`: application state and composition of the mixins.
+- `prox_local.py`: PySide6 desktop launcher and compatibility exports.
+- `prox_local_core/app.py`: Qt main window, application state, shortcuts, and composition of the mixins.
 - `prox_local_core/config.py`: app name/version, defaults, card and paper dimensions, grid layout, and position validation. The root `VERSION` file is the single release-version source and is included in PyInstaller builds.
-- `.github/workflows/pull-request.yml`: pull requests run tests and build a test Windows executable.
-- `.github/workflows/release.yml`: manually dispatched from the Actions UI to package the Windows executable and publish a GitHub Release tagged `v<VERSION>`.
-- `prox_local_core/ui.py`, `theme.py`, `dialogs.py`: Tkinter widgets, styling, and crop dialog.
-- `prox_local_core/preview.py`: preview rendering jobs, caching, scrolling, hit testing, and card dragging.
+- `.github/workflows/release.yml`: pull requests run tests and build the Windows executable; a matching `v<VERSION>` tag additionally packages it and publishes a GitHub Release.
+- `prox_local_core/ui.py`, `theme.py`, `dialogs.py`: PySide6 widgets, dark/light styling, crop and layout dialogs.
+- `prox_local_core/preview.py`: Qt preview widget, rendering jobs, caching, scrolling, hit testing, and card dragging.
 - `prox_local_core/rendering.py`: image preparation, page rendering, bleed, and trim marks.
-- `prox_local_core/exporting.py`: PDF export and progress dialog.
+- `prox_local_core/exporting.py`: asynchronous PDF export and Qt progress dialog.
 - `prox_local_core/projects.py`: project open/save and card-back selection.
 - `prox_local_core/library.py`: image import and card-library management.
 - `tests/test_app.py`, `tests/test_rendering.py`: application and rendering regression tests.
 
-Keep changes in the existing modules when practical; preserve the separation between UI, layout, rendering, preview, project persistence, and export.
+The desktop UI uses PySide6 6.12 or newer; `rendering.py` and the project file format remain independent of the GUI toolkit. PySide6 offers LGPLv3/GPL/commercial licensing; review the applicable Qt terms and preserve required notices when redistributing builds. Keep changes in the existing modules when practical and preserve the separation between UI, layout, rendering, preview, project persistence, and export.
 
 ## Layout and print behavior
 
@@ -47,20 +46,22 @@ Keep changes in the existing modules when practical; preserve the separation bet
 
 ## Preview and export engineering
 
-- Preview pages render asynchronously, with background prefetching and bounded caches. Tk widgets and `ImageTk` objects must only be accessed on the Tk main thread.
+- Preview pages render asynchronously, with background prefetching and bounded caches. Qt widgets and `QPixmap` objects must only be accessed on the Qt main thread; workers return Pillow images through a queue polled by `QTimer`.
 - Preview page cache keys must remain hashable when settings or layout data include lists.
-- PDF pages render at the selected export DPI. Export runs in a background worker; progress/error events go through a queue and Tk updates happen on the main thread. Keep the progress dialog responsive and surface failures visibly.
+- PDF pages render at the selected export DPI. Export runs in a background worker; progress/error events go through a queue and Qt updates happen on the main thread. Keep the progress dialog responsive and surface failures visibly.
 - Large-image behavior matters. A reported stress case is 60 PNGs at 2944×4096, around 15 MB each. Validate performance changes against large image sets where practical.
 
 ## Visual direction
 
 This is a desktop application, not a website. Preserve the existing visual style unless the user asks for a redesign. The user previously rejected unsolicited visual redesigns.
+- Text and row selections use transparent backgrounds so they do not add black or colored highlight blocks behind selected content. Labels and checkbox/radio text use transparent backgrounds rather than inheriting the app canvas fill, and preview pages have no extra black shadow behind the rendered sheet.
 
 ## Maintenance
 
 - Update this guide in the same change whenever a durable behavior, default, architecture boundary, project setting, or development command changes.
 - Keep `README.md` focused on running the app and user-facing features; link to this guide for implementation and behavior details.
 - Keep `justfile` recipes and `requirements-build.txt` in sync when changing run, test, or executable packaging workflows.
+- Runtime GUI dependencies are Pillow and PySide6; keep the minimum Qt binding version compatible with the Python version used in the Windows release workflow.
 - Publish releases by manually running the **Release** workflow from the Actions UI. It uses the selected ref and publishes a GitHub Release tagged `v<VERSION>` from the root `VERSION` file.
 - Add or update focused tests for behavior changes. Run `python -m unittest discover -s tests -v` before considering a code change complete.
 - Keep `.gitignore` focused on generated caches, environments, build/test output, and OS files. Do not ignore user PDFs or project files by default.
