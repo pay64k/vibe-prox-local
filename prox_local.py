@@ -6,6 +6,7 @@ from tkinterdnd2 import DND_FILES, TkinterDnD
 from prox_local_core.app import ProxLocalApp
 from prox_local_core.config import (
     APP_NAME,
+    APP_VERSION,
     CARD_PRESETS,
     DEFAULTS,
     IMAGE_TYPES,

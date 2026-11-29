@@ -137,6 +137,8 @@ class CardLibraryMixin:
             target = str(min(selection if selection is not None else 0, len(self.cards) - 1))
             self.card_tree.selection_set(target)
             self.card_tree.see(target)
+        else:
+            self.count_var.set("1")
         self.update_card_actions()
         self.redraw()
 
@@ -268,3 +270,18 @@ class CardLibraryMixin:
             self.snapshot()
             del self.cards[index]
             self.refresh_cards()
+
+    def clear_all_cards(self):
+        if not self.cards:
+            return
+        if not messagebox.askyesno(
+            "Clear all cards",
+            "Remove all cards from the project?",
+            parent=self.root,
+        ):
+            return
+        self.snapshot()
+        self.cards.clear()
+        self.page_index = 0
+        self.refresh_cards()
+        self.status.set("All cards cleared")

@@ -4,27 +4,25 @@ Prox Local is a desktop application for arranging local card images into print-r
 
 ## Run
 
-Install Python 3 and the app dependencies, then launch the app:
+Install Python 3.15 and the app dependencies, then launch the app:
 
 ```powershell
-python -m pip install -r requirements.txt
-python prox_local.py
+py -3.15 -m pip install -r requirements.txt
+py -3.15 prox_local.py
 ```
 
-On Windows, you can also double-click `start.bat`.
-
-With [Just](https://just.systems/) installed, use `just run` to launch the app.
+With Just installed, `just run` installs the runtime dependencies first, then launches the app. Just uses Python 3.15 by default; set the `PYTHON` environment variable to use another compatible interpreter. Run `just init` to install dependencies without launching. On Windows, you can also double-click `start.bat` after installing the dependencies.
 
 ## Build executable
 
-On Windows, run `just build` to install the app and build dependencies, then package the app with PyInstaller. The executable and required files are written to `dist/ProxLocal/`; launch `ProxLocal.exe` from that folder.
+The release version is stored in [VERSION](VERSION). On Windows, run `just build` to install runtime and build dependencies, then package the app with PyInstaller. The build runs `just init` first and includes the version in the release folder and executable name, such as `dist/ProxLocal-1.0.0/ProxLocal-1.0.0.exe`.
 
 ## Tests
 
 Run the saved regression tests with:
 
 ```powershell
-python -m unittest discover -s tests -v
+py -3.15 -m unittest discover -s tests -v
 ```
 
 Or, with Just installed, run `just test`.
@@ -40,6 +38,7 @@ Or, with Just installed, run `just test`.
 ## Included features
 
 - Import images individually or from a folder, or drag image files/folders from Windows Explorer into the app; arrange cards by dragging them on the preview.
+- Clear all cards in one confirmed action; this change can be undone.
 - Set standard/custom card dimensions, paper size, orientation, margins, card gap, and individual row/column offsets in millimeters.
 - Automatically paginate and export at a selectable DPI with page-level progress feedback; preview sheets are cached and prefetched in the background for responsive browsing.
 - Save and reopen project files (`.proxlocal.json`).

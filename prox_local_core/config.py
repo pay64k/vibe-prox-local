@@ -1,8 +1,10 @@
 import math
 from dataclasses import dataclass
+from pathlib import Path
 
 
 APP_NAME = "Prox Local"
+APP_VERSION = (Path(__file__).resolve().parents[1] / "VERSION").read_text(encoding="utf-8").strip()
 
 MM_PER_INCH = 25.4
 

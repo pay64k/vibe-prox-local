@@ -6,13 +6,13 @@ This is the maintained project reference for future development. Keep it current
 
 Prox Local is a Python desktop application for arranging local card images into print-ready PDF sheets. It runs locally on Windows and is not a website or web service.
 
-Launch with `python prox_local.py` or `start.bat`; with Just installed, use `just run`. Install runtime dependencies with `python -m pip install -r requirements.txt`. Run tests with `python -m unittest discover -s tests -v` or `just test`. On Windows, `just build` installs `requirements-build.txt` and creates a PyInstaller build in `dist/ProxLocal/`.
+Launch with `py -3.15 prox_local.py` or `start.bat`; with Just installed, `just run` runs `just init` first to install runtime dependencies from `requirements.txt`. Just uses Python 3.15 by default for install, run, test, and build recipes; set `PYTHON` to override the interpreter. Run `just init` alone to install dependencies without launching. On Windows, Just runs recipes with PowerShell and does not require a POSIX `sh`. Run tests with `py -3.15 -m unittest discover -s tests -v` or `just test`. On Windows, `just build` also runs `just init`, installs `requirements-build.txt`, and creates a versioned PyInstaller build in `dist/ProxLocal-<version>/`.
 
 ## Architecture
 
 - `prox_local.py`: desktop launcher and compatibility exports.
 - `prox_local_core/app.py`: application state and composition of the mixins.
-- `prox_local_core/config.py`: defaults, card and paper dimensions, grid layout, and position validation.
+- `prox_local_core/config.py`: app name/version, defaults, card and paper dimensions, grid layout, and position validation. The root `VERSION` file is the single release-version source and is included in PyInstaller builds.
 - `prox_local_core/ui.py`, `theme.py`, `dialogs.py`: Tkinter widgets, styling, and crop dialog.
 - `prox_local_core/preview.py`: preview rendering jobs, caching, scrolling, hit testing, and card dragging.
 - `prox_local_core/rendering.py`: image preparation, page rendering, bleed, and trim marks.
@@ -37,7 +37,7 @@ Keep changes in the existing modules when practical; preserve the separation bet
 ## Cards, projects, and interaction
 
 - Import images individually, from folders, or by dragging files/folders from Windows Explorer.
-- Cards can be reordered by dragging in preview, cropped, rotated, duplicated, or removed.
+- Cards can be reordered by dragging in preview, cropped, rotated, duplicated, or removed. **Clear all cards** asks for confirmation and is undoable.
 - Right-click a card in the list or preview to set copies: quick choices 1–4 and Other for 5–60.
 - Projects use `.proxlocal.json` files and reference source images by path. Keep the image files available when reopening a project.
 - Opening older project files without row/column offset arrays uses zero offsets. Preserve compatibility when changing the project settings format.

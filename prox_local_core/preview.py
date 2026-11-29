@@ -250,7 +250,7 @@ class PreviewMixin:
         page_items = items[self.page_index * layout["capacity"] : (self.page_index + 1) * layout["capacity"]]
         self.page_info.set("SHEET {:02} / {:02}".format(self.page_index + 1, layout["pages"]))
         self.layout_summary.set(
-            "{} print{}  ·  {} per sheet  ·  {} × {}".format(
+            "{} card{}  ·  {} per sheet  ·  {} × {}".format(
                 len(items),
                 "" if len(items) == 1 else "s",
                 layout["capacity"],

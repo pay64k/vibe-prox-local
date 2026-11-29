@@ -5,7 +5,7 @@ import threading
 from collections import OrderedDict
 from dataclasses import asdict
 
-from .config import APP_NAME, DEFAULTS, Card
+from .config import APP_NAME, APP_VERSION, DEFAULTS, Card
 from .exporting import ExportMixin
 from .library import CardLibraryMixin
 from .preview import PreviewMixin
@@ -17,7 +17,7 @@ from .ui import UIMixin
 class ProxLocalApp(UIMixin, ThemeMixin, CardLibraryMixin, ProjectMixin, PreviewMixin, ExportMixin):
     def __init__(self, root):
         self.root = root
-        self.root.title(APP_NAME)
+        self.root.title("{} v{}".format(APP_NAME, APP_VERSION))
         self.root.geometry("1360x860")
         self.root.minsize(1040, 700)
         self.settings = copy.deepcopy(DEFAULTS)

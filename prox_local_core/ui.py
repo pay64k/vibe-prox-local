@@ -2,7 +2,7 @@ import math
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from .config import CARD_PRESETS, DEFAULTS, MAX_CARD_COPIES, PAPER_SIZES, layout_for
+from .config import APP_VERSION, CARD_PRESETS, DEFAULTS, MAX_CARD_COPIES, PAPER_SIZES, layout_for
 
 
 class UIMixin:
@@ -16,7 +16,7 @@ class UIMixin:
         self.brand_badge.pack(side="left", padx=(0, 11))
         brand_text = ttk.Frame(brand, style="Header.TFrame")
         brand_text.pack(side="left")
-        ttk.Label(brand_text, text="PROX LOCAL", style="Brand.TLabel").pack(anchor="w")
+        ttk.Label(brand_text, text="PROX LOCAL v{}".format(APP_VERSION), style="Brand.TLabel").pack(anchor="w")
         ttk.Label(brand_text, text="CARD PRINT STUDIO", style="HeaderEyebrow.TLabel").pack(
             anchor="w", pady=(1, 0)
         )
@@ -28,8 +28,8 @@ class UIMixin:
         for text, command, style_name in (
             ("Add cards", self.import_files, "TButton"),
             ("Add folder", self.import_folder, "TButton"),
-            ("Open", self.open_project, "TButton"),
-            ("Save", self.save_project, "TButton"),
+            ("Open project", self.open_project, "TButton"),
+            ("Save project", self.save_project, "TButton"),
             ("Export PDF", self.export_pdf, "Accent.TButton"),
         ):
             ttk.Button(toolbar, text=text, command=command, style=style_name).pack(side="left", padx=(0, 6))
@@ -45,7 +45,6 @@ class UIMixin:
 
         sidebar_heading = ttk.Frame(left, style="Sidebar.TFrame", padding=(4, 4, 4, 12))
         sidebar_heading.pack(fill="x")
-        ttk.Label(sidebar_heading, text="WORKSPACE / 01", style="Eyebrow.TLabel").pack(anchor="w")
         heading_row = ttk.Frame(sidebar_heading, style="Sidebar.TFrame")
         heading_row.pack(fill="x", pady=(4, 0))
         ttk.Label(heading_row, text="Card library", style="SectionTitle.TLabel").pack(side="left")
@@ -111,6 +110,12 @@ class UIMixin:
             ttk.Button(actions, text=text, command=command, style="Tool.TButton").grid(
                 row=index // 2, column=index % 2, sticky="ew", padx=3, pady=3
             )
+        ttk.Button(
+            actions,
+            text="Clear all cards",
+            command=self.clear_all_cards,
+            style="Tool.TButton",
+        ).grid(row=2, column=0, columnspan=2, sticky="ew", padx=3, pady=3)
         count_row = ttk.Frame(cards_tab, style="Panel.TFrame", padding=(3, 8, 3, 2))
         count_row.pack(fill="x")
         ttk.Label(count_row, text="Copies in print run", style="Body.TLabel").pack(side="left")
@@ -226,7 +231,6 @@ class UIMixin:
         preview_header.pack(fill="x")
         preview_titles = ttk.Frame(preview_header, style="Preview.TFrame")
         preview_titles.pack(side="left")
-        ttk.Label(preview_titles, text="LIVE SHEET", style="Eyebrow.TLabel").pack(anchor="w")
         ttk.Label(preview_titles, text="Print preview", style="PreviewTitle.TLabel").pack(
             anchor="w", pady=(3, 0)
         )

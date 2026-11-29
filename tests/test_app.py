@@ -98,6 +98,54 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(self.app.cards[1].count, 60)
         self.assertEqual(self.app.count_var.get(), "60")
 
+    def test_clear_all_cards_confirms_and_can_be_undone(self):
+        self.app.cards = [self.make_card("first.png"), self.make_card("second.png", "blue")]
+        self.app.cards[0].count = 3
+        self.app.refresh_cards()
+
+        with patch("prox_local_core.library.messagebox.askyesno", return_value=False) as confirm:
+            self.app.clear_all_cards()
+        confirm.assert_called_once()
+        self.assertEqual(len(self.app.cards), 2)
+
+        with patch("prox_local_core.library.messagebox.askyesno", return_value=True):
+            self.app.clear_all_cards()
+        self.assertEqual(self.app.cards, [])
+        self.assertEqual(self.app.page_index, 0)
+        self.assertEqual(self.app.count_var.get(), "1")
+        self.assertEqual(self.app.status.get(), "All cards cleared")
+
+        self.app.undo()
+        self.assertEqual([card.count for card in self.app.cards], [3, 1])
+        self.app.redo()
+        self.assertEqual(self.app.cards, [])
+
+    def test_project_controls_and_preview_labels_are_clear(self):
+        def all_widgets(widget):
+            for child in widget.winfo_children():
+                yield child
+                yield from all_widgets(child)
+
+        labels = {
+            widget.cget("text")
+            for widget in all_widgets(self.root)
+            if "text" in widget.keys()
+        }
+        self.assertIn("Open project", labels)
+        self.assertIn("Save project", labels)
+        self.assertIn("Clear all cards", labels)
+        self.assertIn("Print preview", labels)
+        self.assertIn("PROX LOCAL v{}".format(prox_local.APP_VERSION), labels)
+        self.assertEqual(self.root.title(), "Prox Local v{}".format(prox_local.APP_VERSION))
+        self.assertNotIn("LIVE SHEET", labels)
+        self.assertNotIn("WORKSPACE / 01", labels)
+
+        card = self.make_card("summary.png")
+        card.count = 2
+        self.app.cards = [card]
+        self.app.refresh_cards()
+        self.assertIn("2 cards", self.app.layout_summary.get())
+
     def test_preview_drag_reorders_cards(self):
         first = self.make_card("first.png")
         second = self.make_card("second.png", "blue")
