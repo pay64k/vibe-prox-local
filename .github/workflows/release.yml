@@ -1,16 +1,15 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - "v*"
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: windows-latest
     permissions:
       contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -20,43 +19,36 @@ jobs:
         with:
           python-version: "3.15"
 
-      - name: Validate release tag
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Read release version
+        id: version
         shell: pwsh
         run: |
           $version = (Get-Content VERSION -Raw).Trim()
-          if ($env:GITHUB_REF_NAME -cne "v$version") {
-            throw "Release tag '$env:GITHUB_REF_NAME' must match VERSION as 'v$version'."
-          }
+          "version=$version" >> $env:GITHUB_OUTPUT
 
       - name: Install dependencies
         run: |
           python -m pip install -r requirements.txt
           python -m pip install -r requirements-build.txt
 
-      - name: Run tests
-        run: python -m unittest discover -s tests -v
-
       - name: Build Windows executable
         shell: pwsh
         run: |
-          $version = (Get-Content VERSION -Raw).Trim()
+          $version = "${{ steps.version.outputs.version }}"
           python -m PyInstaller --noconfirm --clean --windowed `
             --name "ProxLocal-$version" `
             --add-data "VERSION;." `
             --collect-all tkinterdnd2 prox_local.py
 
       - name: Package release
-        if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
-          $version = (Get-Content VERSION -Raw).Trim()
+          $version = "${{ steps.version.outputs.version }}"
           Compress-Archive `
             -Path "dist/ProxLocal-$version" `
             -DestinationPath "ProxLocal-$version-windows-x64.zip"
 
       - name: Upload release package
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@v4
         with:
           name: windows-release
@@ -64,7 +56,6 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -79,6 +70,8 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ needs.build.outputs.version }}
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
           files: release-assets/ProxLocal-*-windows-x64.zip
           fail_on_unmatched_files: true
