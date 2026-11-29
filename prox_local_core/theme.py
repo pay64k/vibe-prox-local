@@ -33,7 +33,6 @@ class ThemeMixin:
             QLabel {{ background: transparent; }}
             QCheckBox, QRadioButton {{ background: transparent; }}
             QMainWindow {{ background: {background}; }}
-            QFrame#Header {{ background: {header}; border-bottom: 1px solid {line}; }}
             QFrame#Sidebar, QFrame#PreviewPanel {{
                 background: {surface};
                 border: 1px solid {line};
@@ -90,12 +89,12 @@ class ThemeMixin:
                 color: {text}; background: {panel}; font-weight: 700;
                 border: 0;
             }}
-            QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
+            QLineEdit, QTextEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
                 color: {text}; background: {panel}; border: 1px solid {line};
                 border-radius: 6px; padding: 7px 8px;
                 selection-background-color: transparent; selection-color: {text};
             }}
-            QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
+            QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
                 border: 1px solid {accent};
             }}
             QComboBox QAbstractItemView {{

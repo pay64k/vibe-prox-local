@@ -49,6 +49,7 @@ class ProxLocalApp(QMainWindow, UIMixin, ThemeMixin, CardLibraryMixin, ProjectMi
         self._building = False
         self.apply_theme()
         self.redraw()
+        self._saved_project_data = copy.deepcopy(self.project_data())
         self._install_shortcuts()
         self.setAcceptDrops(True)
 
@@ -104,5 +105,8 @@ class ProxLocalApp(QMainWindow, UIMixin, ThemeMixin, CardLibraryMixin, ProjectMi
         event.acceptProposedAction()
 
     def closeEvent(self, event):
+        if not self.confirm_discard_or_save("exit Prox Local"):
+            event.ignore()
+            return
         self._stop_preview_worker()
         event.accept()

@@ -2,6 +2,8 @@ import copy
 import json
 import math
 import os
+import re
+import unicodedata
 from dataclasses import asdict
 
 from PySide6.QtWidgets import QFileDialog, QMessageBox
@@ -10,7 +12,21 @@ from .config import Card, DEFAULTS, MAX_CARD_COPIES, layout_for
 
 
 class ProjectMixin:
+    @staticmethod
+    def normalized_project_filename(project_name):
+        ascii_name = unicodedata.normalize("NFKD", project_name).encode("ascii", "ignore").decode("ascii")
+        slug = re.sub(r"[^a-z0-9]+", "-", ascii_name.lower()).strip("-")
+        if not slug:
+            slug = "untitled"
+        if slug.upper() in {"CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5",
+                            "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4",
+                            "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"}:
+            slug = "project-" + slug
+        return slug + ".proxlocal.json"
+
     def open_project(self):
+        if not self.confirm_discard_or_save("open another project"):
+            return
         path, _selected_filter = QFileDialog.getOpenFileName(
             self,
             "Open project",
@@ -71,9 +87,22 @@ class ProjectMixin:
                 if key in self.vars:
                     self._set_widget_value(self.vars[key], value)
             self.vars["card_preset"].setCurrentText("Custom")
+            self.project_name.setText(
+                data["project_name"] if isinstance(data.get("project_name"), str) else ""
+            )
+            self.project_description.setPlainText(
+                data["project_description"] if isinstance(data.get("project_description"), str) else ""
+            )
+            self.project_decklist.setPlainText(
+                data["decklist"] if isinstance(data.get("decklist"), str) else ""
+            )
+            self.project_decklist_url.setText(
+                data["decklist_url"] if isinstance(data.get("decklist_url"), str) else ""
+            )
             self._building = False
             self.cards = cards
             self.project_path = path
+            self._saved_project_data = copy.deepcopy(self.project_data())
             self.history.clear()
             self.redo_history.clear()
             self.refresh_cards()
@@ -92,6 +121,10 @@ class ProjectMixin:
         return {
             "format": "prox-local-project",
             "version": 1,
+            "project_name": self.project_name.text(),
+            "project_description": self.project_description.toPlainText(),
+            "decklist": self.project_decklist.toPlainText(),
+            "decklist_url": self.project_decklist_url.text(),
             "settings": self.read_settings(),
             "cards": [asdict(card) for card in self.cards],
         }
@@ -99,19 +132,45 @@ class ProjectMixin:
     def save_project(self):
         if not self.project_path:
             return self.save_project_as()
-        self._save_to(self.project_path)
+        return self._save_to(self.project_path)
 
     def save_project_as(self):
+        default_name = self.normalized_project_filename(self.project_name.text())
         path, _selected_filter = QFileDialog.getSaveFileName(
             self,
             "Save project",
-            "",
+            default_name,
             "Prox Local project (*.proxlocal.json)",
         )
         if path:
             if not path.lower().endswith(".proxlocal.json"):
                 path += ".proxlocal.json"
-            self._save_to(path)
+            return self._save_to(path)
+        return False
+
+    def project_is_dirty(self):
+        try:
+            return getattr(self, "_saved_project_data", None) != self.project_data()
+        except (ValueError, TypeError, KeyError):
+            return True
+
+    def confirm_discard_or_save(self, action):
+        if not self.project_is_dirty():
+            return True
+        answer = QMessageBox.question(
+            self,
+            "Unsaved project",
+            "Save changes before {}?".format(action),
+            QMessageBox.StandardButton.Save
+            | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Save,
+        )
+        if answer == QMessageBox.StandardButton.Cancel:
+            return False
+        if answer == QMessageBox.StandardButton.Save:
+            return self.save_project()
+        return True
 
     def _save_to(self, path):
         try:
@@ -119,6 +178,9 @@ class ProjectMixin:
             with open(path, "w", encoding="utf-8") as file:
                 json.dump(data, file, indent=2)
             self.project_path = path
+            self._saved_project_data = copy.deepcopy(data)
             self.status.setText("Project saved")
+            return True
         except (OSError, ValueError) as error:
             QMessageBox.critical(self, "Could not save project", str(error))
+            return False
