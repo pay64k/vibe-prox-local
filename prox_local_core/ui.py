@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QTabWidget,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -35,33 +36,6 @@ class UIMixin:
         root_layout.setSpacing(12)
         self.setCentralWidget(central)
 
-        header = QFrame(objectName="Header")
-        header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(16, 10, 16, 10)
-        header_layout.setSpacing(9)
-        badge = QLabel("PX", objectName="BrandMark")
-        header_layout.addWidget(badge)
-        brand_stack = QVBoxLayout()
-        brand_stack.setSpacing(1)
-        brand = QLabel("PROX LOCAL v{}".format(APP_VERSION), objectName="Brand")
-        brand_stack.addWidget(brand)
-        header_layout.addLayout(brand_stack)
-        header_layout.addStretch(1)
-        self.status = QLabel("READY", objectName="Status")
-        header_layout.addWidget(self.status)
-        for text, command, object_name in (
-            ("Add cards", self.import_files, ""),
-            ("Add folder", self.import_folder, ""),
-            ("Open project", self.open_project, ""),
-            ("Save project", self.save_project, ""),
-            ("Export PDF", self.export_pdf, "PrimaryButton"),
-        ):
-            button = QPushButton(text)
-            button.setObjectName(object_name)
-            button.clicked.connect(command)
-            header_layout.addWidget(button)
-        root_layout.addWidget(header)
-
         workspace = QFrame()
         workspace_layout = QHBoxLayout(workspace)
         workspace_layout.setContentsMargins(0, 0, 0, 0)
@@ -73,13 +47,20 @@ class UIMixin:
         sidebar.setMaximumWidth(440)
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.setContentsMargins(14, 14, 14, 14)
-        heading = QHBoxLayout()
-        heading.addWidget(QLabel("Card library", objectName="SectionTitle"))
-        heading.addStretch(1)
+        brand_row = QHBoxLayout()
+        brand_row.setSpacing(10)
+        badge = QLabel("PX", objectName="BrandMark")
+        brand_row.addWidget(badge)
+        brand_text = QVBoxLayout()
+        brand_text.setSpacing(1)
+        brand_text.addWidget(QLabel("PROX LOCAL", objectName="Brand"))
+        brand_text.addWidget(QLabel("v{}".format(APP_VERSION), objectName="Eyebrow"))
+        brand_row.addLayout(brand_text)
+        brand_row.addStretch(1)
         self.library_summary = QLabel("0 designs")
         self.library_summary.setObjectName("Eyebrow")
-        heading.addWidget(self.library_summary)
-        sidebar_layout.addLayout(heading)
+        brand_row.addWidget(self.library_summary)
+        sidebar_layout.addLayout(brand_row)
 
         self.notebook = QTabWidget()
         cards_tab = QWidget()
@@ -130,9 +111,11 @@ class UIMixin:
         self.notebook.addTab(cards_tab, "Cards")
 
         layout_tab = self._settings_tab()
-        self.notebook.addTab(layout_tab, "Sheet")
+        self.notebook.addTab(layout_tab, "Page")
         finish_tab = self._finish_tab()
         self.notebook.addTab(finish_tab, "Finish")
+        actions_tab = self._actions_tab()
+        self.notebook.addTab(actions_tab, "Actions")
         sidebar_layout.addWidget(self.notebook, 1)
         workspace_layout.addWidget(sidebar)
 
@@ -222,6 +205,55 @@ class UIMixin:
         layout.addWidget(print_group)
 
         layout.addStretch(1)
+        scroll.setWidget(content)
+        outer.addWidget(scroll)
+        return tab
+
+    def _actions_tab(self):
+        tab = QWidget()
+        outer = QVBoxLayout(tab)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(10, 12, 10, 10)
+        layout.setSpacing(9)
+
+        layout.addWidget(QLabel("PROJECT ACTIONS", objectName="Eyebrow"))
+        for text, command, object_name in (
+            ("Add cards", self.import_files, ""),
+            ("Add folder", self.import_folder, ""),
+            ("Open project", self.open_project, ""),
+            ("Save project", self.save_project, ""),
+            ("Save project as", self.save_project_as, ""),
+            ("Export PDF", self.export_pdf, "PrimaryButton"),
+        ):
+            button = QPushButton(text)
+            button.setObjectName(object_name)
+            button.clicked.connect(command)
+            layout.addWidget(button)
+
+        metadata = QWidget()
+        metadata_layout = QFormLayout(metadata)
+        metadata_layout.setContentsMargins(0, 0, 0, 0)
+        metadata_layout.setHorizontalSpacing(12)
+        metadata_layout.setVerticalSpacing(9)
+        metadata_layout.addRow(QLabel("PROJECT DETAILS", objectName="Eyebrow"))
+        self.project_name = QLineEdit()
+        metadata_layout.addRow("Project name", self.project_name)
+        self.project_description = QTextEdit()
+        self.project_description.setFixedHeight(70)
+        metadata_layout.addRow("Description", self.project_description)
+        self.project_decklist = QTextEdit()
+        self.project_decklist.setFixedHeight(90)
+        metadata_layout.addRow("Decklist", self.project_decklist)
+        self.project_decklist_url = QLineEdit()
+        metadata_layout.addRow("Decklist URL", self.project_decklist_url)
+        layout.addWidget(metadata)
+        layout.addStretch(1)
+        self.status = QLabel("READY", objectName="Status")
+        layout.addWidget(self.status)
         scroll.setWidget(content)
         outer.addWidget(scroll)
         return tab

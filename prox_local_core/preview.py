@@ -20,7 +20,7 @@ class PreviewCanvas(QWidget):
         self.setMinimumSize(320, 280)
         self.setMouseTracking(True)
         self._pixmap = QPixmap()
-        self._message = "SHEET READY FOR CARDS"
+        self._message = "PAGE READY FOR CARDS"
         self._show_empty_hint = True
 
     def set_background(self, color):
@@ -252,11 +252,9 @@ class PreviewMixin:
         page_items = items[
             self.page_index * layout["capacity"] : (self.page_index + 1) * layout["capacity"]
         ]
-        self.page_info.setText("SHEET {:02} / {:02}".format(self.page_index + 1, layout["pages"]))
+        self.page_info.setText("PAGE {} / {}".format(self.page_index + 1, layout["pages"]))
         self.layout_summary.setText(
-            "{} card{}  ·  {} per sheet  ·  {} × {}".format(
-                len(items), "" if len(items) == 1 else "s", layout["capacity"], layout["columns"], layout["rows"]
-            )
+            "{} card{}".format(len(items), "" if len(items) == 1 else "s")
         )
         canvas_width = max(200, self.canvas.width())
         canvas_height = max(200, self.canvas.height())

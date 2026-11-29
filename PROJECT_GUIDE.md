@@ -29,7 +29,7 @@ The desktop UI uses PySide6 6.12 or newer; `rendering.py` and the project file f
 - New-project defaults: 0 mm margins, 0 mm card gap, 0 mm row/column offsets, 1 mm bleed, 1200 DPI, and 10 px cut-line width.
 - Export DPI range: 72–1200. Cut-line width range: 1–20 px.
 - Card gap is the shared gap between grid slots. Row/column offsets are separate positional adjustments, not per-boundary gap amounts.
-- In the Sheet tab, **Adjust row/column offsets…** opens numeric controls in millimeters for each grid row and column. Each offset moves the whole row/column from its normal position: positive moves columns right and rows down; negative moves them left/up.
+- In the Page tab, **Adjust row/column offsets…** opens numeric controls in millimeters for each grid row and column. Each offset moves the whole row/column from its normal position: positive moves columns right and rows down; negative moves them left/up.
 - Row and column offsets apply by index on every page. Missing offset entries mean 0 mm; new projects show all offsets as 0 mm. Offsets are saved in project settings.
 - `layout_for` calculates the positions shared by rendering and preview hit testing. It rejects layouts where offsets make rows/columns overlap or move cards outside paper margins.
 - Images are fitted within card bounds without cropping. Bleed extends image pixels outside the unchanged trim size. Cut lines are outside-only and extend toward paper edges only in the direction of the corresponding outside edge; they must not cross neighboring card artwork. Preview scales line width to its preview DPI.
@@ -54,6 +54,12 @@ The desktop UI uses PySide6 6.12 or newer; `rendering.py` and the project file f
 ## Visual direction
 
 This is a desktop application, not a website. Preserve the existing visual style unless the user asks for a redesign. The user previously rejected unsolicited visual redesigns.
+- The sidebar holds the PX brand and version above a tabbed card-library panel. The Cards, Page, Finish, and Actions tabs contain card management, page settings, print/finish settings, and project actions respectively. The ready/status message appears in Actions; the window has no separate top toolbar.
+- The print-preview header shows the card count and sheet number, without duplicate per-sheet capacity or grid-dimension text.
+- The Actions tab shows project actions first, followed by unboxed project details for name, description, decklist, and decklist URL. Save Project writes to the current project file; Save Project As opens the save dialog with a normalized suggested filename. The READY/status label remains at the bottom of the tab. These values are saved in the project JSON and restored when reopening it.
+- Save As suggests a Windows-safe, lowercase hyphenated filename based on the project name, with `.proxlocal.json` appended; untitled projects default to `untitled.proxlocal.json`.
+- Projects are not saved automatically. Opening another project or exiting prompts to save, discard, or cancel changes when the current project is dirty.
+- Right-clicking a card in the preview opens the copy-count menu. Left-clicking selects cards and dragging reorders cards in the preview.
 - The app always uses its dark theme. Text and row selections use transparent backgrounds so they do not add black or colored highlight blocks behind selected content. Labels and checkbox/radio text use transparent backgrounds rather than inheriting the app canvas fill, and preview pages have no extra black shadow behind the rendered sheet.
 
 ## Maintenance

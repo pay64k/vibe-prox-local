@@ -28,7 +28,8 @@ class DesktopAppTests(unittest.TestCase):
         self.qt_app.processEvents()
 
     def tearDown(self):
-        self.window.close()
+        with patch("prox_local_core.projects.QMessageBox.question", return_value=QMessageBox.StandardButton.Discard):
+            self.window.close()
         self.qt_app.processEvents()
         self.temp_dir.cleanup()
 
@@ -51,6 +52,10 @@ class DesktopAppTests(unittest.TestCase):
         card.count = 4
         self.window.settings["column_offsets"] = [0.0, 1.0, 2.0]
         self.window.settings["row_offsets"] = [0.0, 1.0, 2.0]
+        self.window.project_name.setText("Friday Draft")
+        self.window.project_description.setPlainText("Test deck")
+        self.window.project_decklist.setPlainText("1x Front\n2x Back")
+        self.window.project_decklist_url.setText("https://example.com/deck")
         self.window.cards = [card]
         self.window.refresh_cards()
         project_path = os.path.join(self.temp_dir.name, "deck.proxlocal.json")
@@ -60,6 +65,10 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(len(self.window.cards), 1)
         self.assertEqual(self.window.cards[0].path, card.path)
         self.assertEqual(self.window.cards[0].count, 4)
+        self.assertEqual(self.window.project_name.text(), "Friday Draft")
+        self.assertEqual(self.window.project_description.toPlainText(), "Test deck")
+        self.assertEqual(self.window.project_decklist.toPlainText(), "1x Front\n2x Back")
+        self.assertEqual(self.window.project_decklist_url.text(), "https://example.com/deck")
         self.assertEqual(self.window.settings["column_offsets"], [0.0, 1.0, 2.0])
         self.assertEqual(self.window.settings["row_offsets"], [0.0, 1.0, 2.0])
 
@@ -111,6 +120,43 @@ class DesktopAppTests(unittest.TestCase):
         self.assertNotIn("trim_mark_width", saved["settings"])
         self.assertNotIn("back_path", saved)
 
+    def test_save_as_uses_normalized_project_name(self):
+        self.window.project_name.setText("  Friday / Draft: Vol. 1  ")
+        with patch(
+            "prox_local_core.projects.QFileDialog.getSaveFileName",
+            return_value=("", ""),
+        ) as save_dialog:
+            self.window.save_project_as()
+        self.assertEqual(save_dialog.call_args.args[2], "friday-draft-vol-1.proxlocal.json")
+
+        self.window.project_name.setText("")
+        self.assertEqual(
+            self.window.normalized_project_filename(self.window.project_name.text()),
+            "untitled.proxlocal.json",
+        )
+
+    def test_open_project_prompts_before_replacing_dirty_project(self):
+        self.window.project_name.setText("Unsaved changes")
+        self.assertTrue(self.window.project_is_dirty())
+        with patch(
+            "prox_local_core.projects.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.Cancel,
+        ):
+            with patch("prox_local_core.projects.QFileDialog.getOpenFileName") as open_dialog:
+                self.window.open_project()
+        open_dialog.assert_not_called()
+
+        with patch(
+            "prox_local_core.projects.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.Discard,
+        ):
+            with patch(
+                "prox_local_core.projects.QFileDialog.getOpenFileName",
+                return_value=("", ""),
+            ) as open_dialog:
+                self.window.open_project()
+        open_dialog.assert_called_once()
+
     def test_project_rejects_copy_counts_over_sixty(self):
         path = os.path.join(self.temp_dir.name, "invalid.proxlocal.json")
         with open(path, "w", encoding="utf-8") as file:
@@ -134,9 +180,18 @@ class DesktopAppTests(unittest.TestCase):
         labels.update(widget.text() for widget in self.window.findChildren(QCheckBox))
         self.assertIn("Open project", labels)
         self.assertIn("Save project", labels)
-        self.assertIn("Card library", labels)
+        self.assertIn("Save project as", labels)
+        self.assertIn("Add cards", labels)
+        self.assertIn("Add folder", labels)
+        self.assertIn("Export PDF", labels)
+        self.assertIn("Project name", labels)
+        self.assertIn("Description", labels)
+        self.assertIn("Decklist", labels)
+        self.assertIn("Decklist URL", labels)
+        self.assertIn("READY", labels)
         self.assertIn("Print preview", labels)
-        self.assertIn("PROX LOCAL v{}".format(prox_local.APP_VERSION), labels)
+        self.assertIn("PROX LOCAL", labels)
+        self.assertIn("v{}".format(prox_local.APP_VERSION), labels)
         self.assertEqual(self.window.windowTitle(), "Prox Local v{}".format(prox_local.APP_VERSION))
         self.assertNotIn("CARD PRINT STUDIO", labels)
         self.assertNotIn("Crop", labels)
@@ -312,7 +367,7 @@ class DesktopAppTests(unittest.TestCase):
         self.window.change_page(1)
         self.wait_until(
             lambda: self.window._preview_geometry is not None
-            and self.window.page_info.text().endswith("02")
+            and self.window.page_info.text().endswith("2")
         )
         self.assertEqual(self.window.page_index, 1)
         self.assertEqual(self.window._preview_geometry[-1], 1)
