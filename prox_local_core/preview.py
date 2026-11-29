@@ -71,10 +71,6 @@ class PreviewCanvas(QWidget):
             return
         x = (self.width() - self._pixmap.width()) // 2
         y = (self.height() - self._pixmap.height()) // 2
-        page_rect = self._pixmap.rect().translated(x, y)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 65))
-        painter.drawRoundedRect(page_rect.adjusted(-2, -2, 2, 3), 3, 3)
         painter.drawPixmap(x, y, self._pixmap)
         if self._show_empty_hint:
             painter.setPen(QColor(self.app.colors.get("muted", "#9aa7b8")))

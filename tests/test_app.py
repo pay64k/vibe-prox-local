@@ -10,6 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PIL import Image
 from PySide6.QtCore import QPoint, QRectF
+from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton
 
 import prox_local
@@ -97,6 +98,15 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("Print preview", labels)
         self.assertIn("PROX LOCAL v{}".format(prox_local.APP_VERSION), labels)
         self.assertEqual(self.window.windowTitle(), "Prox Local v{}".format(prox_local.APP_VERSION))
+
+    def test_selection_highlights_are_transparent(self):
+        palette = self.window.palette()
+        self.assertEqual(palette.color(QPalette.ColorRole.Highlight).alpha(), 0)
+        stylesheet = self.window.styleSheet()
+        self.assertIn("selection-background-color: transparent", stylesheet)
+        self.assertIn("QLabel { background: transparent; }", stylesheet)
+        self.assertIn("QCheckBox, QRadioButton { background: transparent; }", stylesheet)
+        self.assertIn("QTabWidget, QTabBar", stylesheet)
 
     def test_card_actions_and_undo(self):
         self.window.cards = [self.make_card("first.png"), self.make_card("second.png", "blue")]

@@ -54,6 +54,7 @@ The desktop UI uses PySide6 6.12 or newer; `rendering.py` and the project file f
 ## Visual direction
 
 This is a desktop application, not a website. Preserve the existing visual style unless the user asks for a redesign. The user previously rejected unsolicited visual redesigns.
+- Text and row selections use transparent backgrounds so they do not add black or colored highlight blocks behind selected content. Labels and checkbox/radio text use transparent backgrounds rather than inheriting the app canvas fill, and preview pages have no extra black shadow behind the rendered sheet.
 
 ## Maintenance
 
