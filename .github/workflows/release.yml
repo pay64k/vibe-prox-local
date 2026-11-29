@@ -43,8 +43,7 @@ jobs:
           $version = (Get-Content VERSION -Raw).Trim()
           python -m PyInstaller --noconfirm --clean --windowed `
             --name "ProxLocal-$version" `
-            --add-data "VERSION;." `
-            --collect-all tkinterdnd2 prox_local.py
+            --add-data "VERSION;." prox_local.py
 
       - name: Package release
         if: startsWith(github.ref, 'refs/tags/v')

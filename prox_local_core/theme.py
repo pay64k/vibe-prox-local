@@ -1,253 +1,125 @@
-import tkinter as tk
-from tkinter import ttk
-
-
 class ThemeMixin:
     def apply_theme(self):
         dark = bool(self.settings.get("dark_mode"))
-        palette = {
-            "background": "#15191F" if dark else "#F1F3F7",
-            "header": "#1D242C" if dark else "#FFFFFF",
-            "surface": "#1E262F" if dark else "#FFFFFF",
-            "panel": "#202830" if dark else "#FAFBFD",
-            "soft": "#28323D" if dark else "#EFF2F7",
-            "line": "#35414D" if dark else "#DEE3EA",
-            "text": "#E2E8F0" if dark else "#273142",
-            "muted": "#9AA8B8" if dark else "#738197",
-            "accent": "#7B7CFF",
-            "accent_hover": "#8D8EFF",
-            "accent_text": "#111827",
-            "primary": "#F248C9",
-            "primary_hover": "#FF61D3",
-            "primary_text": "#211021",
-            "canvas": "#151A20" if dark else "#27313B",
-            "status": "#28323D" if dark else "#E9EDF3",
+        colors = {
+            "background": "#11151b" if dark else "#f2f4f8",
+            "header": "#191f28" if dark else "#ffffff",
+            "surface": "#1b222c" if dark else "#ffffff",
+            "panel": "#202833" if dark else "#f9fafc",
+            "soft": "#293341" if dark else "#edf0f5",
+            "line": "#354151" if dark else "#dce2eb",
+            "text": "#e9edf4" if dark else "#202938",
+            "muted": "#9aa7b8" if dark else "#718096",
+            "accent": "#8b83ff",
+            "accent_hover": "#a39dff",
+            "accent_text": "#10131b",
+            "primary": "#ef65c2",
+            "primary_hover": "#ff83d2",
+            "canvas": "#12171e" if dark else "#dfe5ec",
         }
-        self.palette = palette
-        style = ttk.Style(self.root)
-        try:
-            style.theme_use("clam")
-        except tk.TclError:
-            pass
-        style.configure(".", font=("Segoe UI", 9), foreground=palette["text"], background=palette["background"])
-        style.configure("TFrame", background=palette["background"])
-        style.configure("Header.TFrame", background=palette["header"])
-        style.configure("Sidebar.TFrame", background=palette["surface"])
-        style.configure("Panel.TFrame", background=palette["panel"])
-        style.configure("Preview.TFrame", background=palette["background"])
-        style.configure("Workspace.TPanedwindow", background=palette["background"], sashwidth=5)
-        style.configure(
-            "BrandMark.TLabel",
-            background=palette["accent"],
-            foreground=palette["accent_text"],
-            font=("Segoe UI", 11, "bold"),
-            padding=(10, 8),
+        self.colors = colors
+        self.setStyleSheet(
+            """
+            QWidget {{
+                color: {text};
+                background: {background};
+                font-family: "Segoe UI";
+                font-size: 9pt;
+            }}
+            QMainWindow {{ background: {background}; }}
+            QFrame#Header {{ background: {header}; border-bottom: 1px solid {line}; }}
+            QFrame#Sidebar, QFrame#PreviewPanel {{
+                background: {surface};
+                border: 1px solid {line};
+                border-radius: 12px;
+            }}
+            QFrame#Panel {{ background: {panel}; border-radius: 9px; }}
+            QLabel#BrandMark {{
+                color: {accent_text}; background: {accent};
+                border-radius: 9px; font-size: 12pt; font-weight: 800;
+                padding: 9px 11px;
+            }}
+            QLabel#Brand {{ font-size: 13pt; font-weight: 750; }}
+            QLabel#Eyebrow {{
+                color: {muted}; font-size: 8pt; font-weight: 700;
+                letter-spacing: 1px;
+            }}
+            QLabel#SectionTitle {{ font-size: 14pt; font-weight: 700; }}
+            QLabel#Status {{
+                color: {muted}; background: {soft}; border-radius: 8px;
+                padding: 8px 11px; font-size: 8pt; font-weight: 700;
+            }}
+            QLabel#PageBadge {{
+                color: {accent}; background: {soft}; border-radius: 8px;
+                padding: 7px 10px; font-size: 9pt; font-weight: 700;
+            }}
+            QPushButton {{
+                color: {text}; background: {soft}; border: 1px solid {line};
+                border-radius: 7px; padding: 8px 12px; font-weight: 600;
+            }}
+            QPushButton:hover {{ background: {line}; }}
+            QPushButton:pressed {{ background: {accent}; color: {accent_text}; }}
+            QPushButton#PrimaryButton {{
+                color: #17111a; background: {primary}; border: 0;
+                padding: 9px 14px; font-weight: 750;
+            }}
+            QPushButton#PrimaryButton:hover {{ background: {primary_hover}; }}
+            QPushButton#AccentButton {{
+                color: {accent_text}; background: {accent}; border: 0;
+            }}
+            QPushButton#AccentButton:hover {{ background: {accent_hover}; }}
+            QTabWidget::pane {{
+                border: 1px solid {line}; border-radius: 8px; top: -1px;
+                background: {panel};
+            }}
+            QTabBar::tab {{
+                color: {muted}; background: {soft}; border: 0;
+                padding: 9px 15px; margin-right: 4px;
+                border-top-left-radius: 7px; border-top-right-radius: 7px;
+            }}
+            QTabBar::tab:selected {{
+                color: {accent}; background: {panel}; font-weight: 700;
+            }}
+            QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
+                color: {text}; background: {panel}; border: 1px solid {line};
+                border-radius: 6px; padding: 7px 8px; selection-background-color: {accent};
+            }}
+            QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
+                border: 1px solid {accent};
+            }}
+            QComboBox QAbstractItemView {{
+                color: {text}; background: {panel}; selection-background-color: {accent};
+            }}
+            QTableWidget {{
+                background: {panel}; alternate-background-color: {soft};
+                border: 1px solid {line}; border-radius: 7px; gridline-color: {line};
+                selection-background-color: {accent}; selection-color: {accent_text};
+            }}
+            QHeaderView::section {{
+                color: {muted}; background: {soft}; border: 0;
+                border-bottom: 1px solid {line}; padding: 7px; font-weight: 700;
+            }}
+            QProgressBar {{
+                background: {soft}; border: 0; border-radius: 5px;
+                text-align: center; min-height: 10px;
+            }}
+            QProgressBar::chunk {{ background: {accent}; border-radius: 5px; }}
+            QSplitter::handle {{ background: {line}; width: 5px; }}
+            QMenu {{
+                color: {text}; background: {panel}; border: 1px solid {line};
+                padding: 5px; border-radius: 7px;
+            }}
+            QMenu::item {{ padding: 7px 24px; border-radius: 4px; }}
+            QMenu::item:selected {{ color: {accent_text}; background: {accent}; }}
+            QScrollBar:vertical {{
+                background: transparent; width: 10px; margin: 2px;
+            }}
+            QScrollBar::handle:vertical {{
+                background: {line}; border-radius: 5px; min-height: 24px;
+            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+                height: 0;
+            }}
+            """.format(**colors)
         )
-        style.configure(
-            "Brand.TLabel",
-            background=palette["header"],
-            foreground=palette["text"],
-            font=("Segoe UI", 13, "bold"),
-        )
-        style.configure(
-            "HeaderEyebrow.TLabel",
-            background=palette["header"],
-            foreground=palette["muted"],
-            font=("Segoe UI", 8, "bold"),
-        )
-        style.configure(
-            "Eyebrow.TLabel",
-            background=palette["surface"],
-            foreground=palette["muted"],
-            font=("Segoe UI", 8, "bold"),
-        )
-        style.configure(
-            "SectionTitle.TLabel",
-            background=palette["surface"],
-            foreground=palette["text"],
-            font=("Segoe UI", 14, "bold"),
-        )
-        style.configure("Body.TLabel", background=palette["panel"], foreground=palette["text"])
-        style.configure("Muted.TLabel", background=palette["surface"], foreground=palette["muted"])
-        style.configure("PanelMuted.TLabel", background=palette["panel"], foreground=palette["muted"])
-        style.configure("PreviewMuted.TLabel", background=palette["background"], foreground=palette["muted"])
-        style.configure(
-            "PreviewTitle.TLabel",
-            background=palette["background"],
-            foreground=palette["text"],
-            font=("Segoe UI", 14, "bold"),
-        )
-        style.configure("Help.TLabel", background=palette["panel"], foreground=palette["muted"], font=("Segoe UI", 8))
-        style.configure(
-            "Status.TLabel",
-            background=palette["status"],
-            foreground=palette["muted"],
-            font=("Segoe UI", 8, "bold"),
-            padding=(9, 6),
-        )
-        style.configure(
-            "PageBadge.TLabel",
-            background=palette["soft"],
-            foreground=palette["accent"],
-            font=("Segoe UI", 9, "bold"),
-            padding=(10, 6),
-        )
-        style.configure(
-            "Section.TLabelframe",
-            background=palette["panel"],
-            foreground=palette["muted"],
-            bordercolor=palette["line"],
-            relief="solid",
-            padding=8,
-        )
-        style.configure(
-            "Section.TLabelframe.Label",
-            background=palette["panel"],
-            foreground=palette["muted"],
-            font=("Segoe UI", 8, "bold"),
-        )
-        style.configure(
-            "Workspace.TNotebook",
-            background=palette["surface"],
-            borderwidth=0,
-            bordercolor=palette["surface"],
-            lightcolor=palette["surface"],
-            darkcolor=palette["surface"],
-            tabmargins=(0, 8, 0, 0),
-        )
-        style.configure(
-            "Workspace.TNotebook.Tab",
-            background=palette["soft"],
-            foreground=palette["muted"],
-            borderwidth=0,
-            lightcolor=palette["soft"],
-            darkcolor=palette["soft"],
-            bordercolor=palette["surface"],
-            padding=(14, 9),
-            font=("Segoe UI", 9, "bold"),
-        )
-        style.map(
-            "Workspace.TNotebook.Tab",
-            background=[("selected", palette["panel"]), ("active", palette["line"])],
-            foreground=[("selected", palette["accent"]), ("active", palette["text"])],
-        )
-        style.configure(
-            "TButton",
-            background=palette["accent"],
-            foreground=palette["accent_text"],
-            bordercolor=palette["accent"],
-            lightcolor=palette["accent"],
-            darkcolor=palette["accent"],
-            borderwidth=0,
-            focusthickness=0,
-            relief="flat",
-            padding=(11, 8),
-            font=("Segoe UI", 9, "bold"),
-        )
-        style.map(
-            "TButton",
-            background=[("pressed", palette["accent_hover"]), ("active", palette["accent_hover"])],
-            foreground=[("disabled", palette["muted"])],
-        )
-        style.configure(
-            "Accent.TButton",
-            background=palette["primary"],
-            foreground=palette["primary_text"],
-            bordercolor=palette["primary"],
-            lightcolor=palette["primary"],
-            darkcolor=palette["primary"],
-            borderwidth=0,
-            relief="flat",
-            padding=(13, 8),
-            font=("Segoe UI", 9, "bold"),
-        )
-        style.map(
-            "Accent.TButton",
-            background=[("pressed", palette["primary_hover"]), ("active", palette["primary_hover"])],
-            foreground=[("disabled", palette["muted"])],
-        )
-        style.configure("Tool.TButton", padding=(8, 6), font=("Segoe UI", 8, "bold"))
-        style.configure("TEntry", fieldbackground=palette["panel"], foreground=palette["text"], padding=(7, 5))
-        style.map("TEntry", bordercolor=[("focus", palette["accent"])])
-        style.configure(
-            "TCombobox",
-            fieldbackground=palette["panel"],
-            background=palette["soft"],
-            foreground=palette["text"],
-            arrowcolor=palette["muted"],
-            padding=(5, 4),
-        )
-        style.map(
-            "TCombobox",
-            fieldbackground=[("readonly", palette["panel"])],
-            foreground=[("readonly", palette["text"])],
-            selectbackground=[("readonly", palette["panel"])],
-            selectforeground=[("readonly", palette["text"])],
-        )
-        style.configure(
-            "TSpinbox",
-            fieldbackground=palette["panel"],
-            foreground=palette["text"],
-            arrowcolor=palette["muted"],
-            padding=(5, 4),
-        )
-        style.configure(
-            "Option.TCheckbutton",
-            background=palette["panel"],
-            foreground=palette["text"],
-            font=("Segoe UI", 9),
-        )
-        style.map(
-            "Option.TCheckbutton",
-            background=[("active", palette["panel"])],
-            foreground=[("disabled", palette["muted"])],
-        )
-        style.configure("TSeparator", background=palette["line"])
-        style.configure(
-            "Cards.Treeview",
-            background=palette["panel"],
-            fieldbackground=palette["panel"],
-            foreground=palette["text"],
-            borderwidth=0,
-            bordercolor=palette["panel"],
-            lightcolor=palette["panel"],
-            darkcolor=palette["panel"],
-            rowheight=32,
-            font=("Segoe UI", 9),
-        )
-        style.configure(
-            "Cards.Treeview.Heading",
-            background=palette["soft"],
-            foreground=palette["muted"],
-            relief="flat",
-            font=("Segoe UI", 8, "bold"),
-            padding=(6, 8),
-        )
-        style.map(
-            "Cards.Treeview",
-            background=[("selected", palette["accent"])],
-            foreground=[("selected", palette["accent_text"])],
-        )
-        style.map("Cards.Treeview.Heading", background=[("active", palette["line"])])
-        for scrollbar_style in ("TScrollbar", "Vertical.TScrollbar", "Horizontal.TScrollbar"):
-            style.configure(
-                scrollbar_style,
-                background=palette["soft"],
-                troughcolor=palette["panel"],
-                bordercolor=palette["panel"],
-                lightcolor=palette["panel"],
-                darkcolor=palette["panel"],
-                arrowcolor=palette["muted"],
-                relief="flat",
-            )
-        self.root.configure(background=palette["background"])
-        self.canvas.configure(background=palette["canvas"])
-        self.card_menu.configure(
-            background=palette["panel"],
-            foreground=palette["text"],
-            activebackground=palette["accent"],
-            activeforeground=palette["accent_text"],
-            borderwidth=0,
-            relief="flat",
-        )
-
+        self.canvas.set_background(colors["canvas"])

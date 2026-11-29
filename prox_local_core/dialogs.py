@@ -1,17 +1,49 @@
-import tkinter as tk
-from tkinter import ttk, messagebox
-
-from PIL import Image, ImageOps, ImageTk
-
-from .config import Card
+from PIL import Image, ImageOps
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout, QWidget
 
 
-class CropDialog(tk.Toplevel):
+class ImageCropWidget(QWidget):
+    def __init__(self, preview, parent=None):
+        super().__init__(parent)
+        self.preview = preview
+        self.selection = None
+        self.start = None
+        self.setFixedSize(preview.width(), preview.height())
+        self.setCursor(Qt.CursorShape.CrossCursor)
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.drawPixmap(0, 0, self.preview)
+        if self.selection:
+            painter.setPen(QPen(QColor("#ff4f72"), 2))
+            painter.setBrush(QColor(255, 79, 114, 35))
+            painter.drawRect(self.selection.normalized())
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.start = event.position()
+            self.selection = QRectF(self.start, self.start)
+            self.update()
+
+    def mouseMoveEvent(self, event):
+        if self.start is not None:
+            self.selection = QRectF(self.start, event.position()).normalized()
+            self.update()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.start is not None:
+            self.selection = QRectF(self.start, event.position()).normalized()
+            self.start = None
+            self.update()
+
+
+class CropDialog(QDialog):
     def __init__(self, parent, card):
         super().__init__(parent)
-        self.title("Crop card image")
-        self.transient(parent)
-        self.grab_set()
+        self.setWindowTitle("Crop card image")
+        self.setModal(True)
         self.card = card
         self.result = card.crop
         with Image.open(card.path) as source:
@@ -20,48 +52,49 @@ class CropDialog(tk.Toplevel):
         self.preview.thumbnail((700, 600), Image.Resampling.LANCZOS)
         self.scale_x = self.original.width / self.preview.width
         self.scale_y = self.original.height / self.preview.height
-        self.photo = ImageTk.PhotoImage(self.preview)
-        self.canvas = tk.Canvas(self, width=self.preview.width, height=self.preview.height, cursor="cross")
-        self.canvas.pack(padx=10, pady=10)
-        self.canvas.create_image(0, 0, anchor="nw", image=self.photo)
-        self.rect = None
-        self.start = None
-        self.canvas.bind("<ButtonPress-1>", self.begin)
-        self.canvas.bind("<B1-Motion>", self.drag)
-        buttons = ttk.Frame(self)
-        buttons.pack(fill="x", padx=10, pady=(0, 10))
-        ttk.Button(buttons, text="Reset crop", command=self.reset).pack(side="left")
-        ttk.Button(buttons, text="Cancel", command=self.destroy).pack(side="right")
-        ttk.Button(buttons, text="Apply crop", command=self.apply).pack(side="right", padx=6)
-        self.protocol("WM_DELETE_WINDOW", self.destroy)
-
-    def begin(self, event):
-        self.start = (event.x, event.y)
-        if self.rect:
-            self.canvas.delete(self.rect)
-        self.rect = self.canvas.create_rectangle(event.x, event.y, event.x, event.y, outline="#ff4444", width=2)
-
-    def drag(self, event):
-        if self.start and self.rect:
-            self.canvas.coords(self.rect, self.start[0], self.start[1], event.x, event.y)
+        image = QImage(
+            self.preview.tobytes("raw", "RGB"),
+            self.preview.width,
+            self.preview.height,
+            self.preview.width * 3,
+            QImage.Format.Format_RGB888,
+        ).copy()
+        self.canvas = ImageCropWidget(QPixmap.fromImage(image))
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.canvas, 0, Qt.AlignmentFlag.AlignCenter)
+        buttons = QHBoxLayout()
+        reset = QPushButton("Reset crop")
+        reset.clicked.connect(self.reset)
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        apply = QPushButton("Apply crop")
+        apply.setObjectName("PrimaryButton")
+        apply.clicked.connect(self.apply)
+        buttons.addWidget(reset)
+        buttons.addStretch(1)
+        buttons.addWidget(cancel)
+        buttons.addWidget(apply)
+        layout.addLayout(buttons)
+        self.resize(min(740, self.preview.width + 40), min(680, self.preview.height + 70))
 
     def reset(self):
         self.result = None
-        self.destroy()
+        self.accept()
 
     def apply(self):
-        if self.start and self.rect:
-            x1, y1, x2, y2 = self.canvas.coords(self.rect)
-            left, right = sorted((x1, x2))
-            top, bottom = sorted((y1, y2))
-            if right - left < 5 or bottom - top < 5:
-                messagebox.showwarning("Crop area too small", "Drag a larger crop area.", parent=self)
-                return
+        selection = self.canvas.selection
+        if selection and (selection.width() < 5 or selection.height() < 5):
+            QMessageBox.warning(self, "Crop area too small", "Drag a larger crop area.")
+            return
+        if selection:
+            left = max(0.0, min(self.preview.width, selection.left()))
+            right = max(0.0, min(self.preview.width, selection.right()))
+            top = max(0.0, min(self.preview.height, selection.top()))
+            bottom = max(0.0, min(self.preview.height, selection.bottom()))
             self.result = (
-                min(1, max(0, left * self.scale_x / self.original.width)),
-                min(1, max(0, top * self.scale_y / self.original.height)),
-                min(1, max(0, right * self.scale_x / self.original.width)),
-                min(1, max(0, bottom * self.scale_y / self.original.height)),
+                min(1.0, left * self.scale_x / self.original.width),
+                min(1.0, top * self.scale_y / self.original.height),
+                min(1.0, right * self.scale_x / self.original.width),
+                min(1.0, bottom * self.scale_y / self.original.height),
             )
-        self.destroy()
-
+        self.accept()
