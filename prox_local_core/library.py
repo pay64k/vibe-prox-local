@@ -2,10 +2,9 @@ import copy
 import os
 
 from PIL import Image
-from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QMessageBox, QTableWidgetItem
+from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox, QTableWidgetItem
 
 from .config import Card, IMAGE_TYPES, MAX_CARD_COPIES
-from .dialogs import CropDialog
 
 
 class CardLibraryMixin:
@@ -91,26 +90,24 @@ class CardLibraryMixin:
         self._cache_image_size(path, size)
         return size
 
-    def expanded_cards(self):
-        cards = (
+    def ordered_cards(self):
+        return (
             sorted(self.cards, key=lambda card: os.path.basename(card.path).casefold())
             if self.settings["sort_by_name"]
             else self.cards
         )
-        return [(card, copy_number) for card in cards for copy_number in range(1, card.count + 1)]
+
+    def expanded_cards(self):
+        return [
+            (card, copy_number)
+            for card in self.ordered_cards()
+            for copy_number in range(1, card.count + 1)
+        ]
 
     def refresh_cards(self):
         selection = self.selected_index()
         self.card_tree.setRowCount(0)
-        total_copies = sum(card.count for card in self.cards)
-        self.library_summary.setText(
-            "{} design{} · {} cop{}".format(
-                len(self.cards),
-                "" if len(self.cards) == 1 else "s",
-                total_copies,
-                "y" if total_copies == 1 else "ies",
-            )
-        )
+        self.library_summary.setText("{} design{}".format(len(self.cards), "" if len(self.cards) == 1 else "s"))
         for index, card in enumerate(self.cards):
             try:
                 size = "{}×{}".format(*self._image_size(card.path))
@@ -126,26 +123,16 @@ class CardLibraryMixin:
             target = min(selection if selection is not None else 0, len(self.cards) - 1)
             self.card_tree.selectRow(target)
             self.card_tree.scrollToItem(self.card_tree.item(target, 0))
-        else:
-            self.count_var.blockSignals(True)
-            self.count_var.setValue(1)
-            self.count_var.blockSignals(False)
-        self.update_card_actions()
         self.redraw()
 
     def selected_index(self):
         row = self.card_tree.currentRow()
         return row if 0 <= row < len(self.cards) else None
 
-    def show_card_context_menu(self, point):
-        row = self.card_tree.rowAt(point.y())
-        if row < 0:
-            return
-        self.card_tree.selectRow(row)
-        self.popup_card_menu(self.card_tree.viewport().mapToGlobal(point))
-
-    def popup_card_menu(self, global_position):
-        self.card_menu.exec(global_position)
+    def set_selected_count(self, amount):
+        index = self.selected_index()
+        if index is not None:
+            self.set_card_count(index, amount)
 
     def prompt_card_amount(self):
         index = self.selected_index()
@@ -162,23 +149,6 @@ class CardLibraryMixin:
         if accepted:
             self.set_card_count(index, amount)
 
-    def set_selected_count(self, amount):
-        index = self.selected_index()
-        if index is not None:
-            self.set_card_count(index, amount)
-
-    def update_card_actions(self):
-        index = self.selected_index()
-        if index is not None:
-            self.count_var.blockSignals(True)
-            self.count_var.setValue(self.cards[index].count)
-            self.count_var.blockSignals(False)
-
-    def set_count(self, count):
-        index = self.selected_index()
-        if index is not None:
-            self.set_card_count(index, count)
-
     def set_card_count(self, index, count):
         if not 0 <= index < len(self.cards) or not 1 <= count <= MAX_CARD_COPIES:
             return
@@ -186,27 +156,6 @@ class CardLibraryMixin:
             self.snapshot()
             self.cards[index].count = count
             self.refresh_cards()
-
-    def crop_selected(self):
-        index = self.selected_index()
-        if index is None:
-            return
-        try:
-            dialog = CropDialog(self, self.cards[index])
-        except OSError as error:
-            QMessageBox.critical(self, "Could not open image", str(error))
-            return
-        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.result != self.cards[index].crop:
-            self.snapshot()
-            self.cards[index].crop = dialog.result
-            self.redraw()
-
-    def rotate_selected(self):
-        index = self.selected_index()
-        if index is not None:
-            self.snapshot()
-            self.cards[index].rotation = (self.cards[index].rotation + 90) % 360
-            self.redraw()
 
     def duplicate_selected(self):
         index = self.selected_index()

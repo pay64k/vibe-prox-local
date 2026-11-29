@@ -1,6 +1,5 @@
 import json
 import os
-import re
 import tempfile
 import time
 import unittest
@@ -9,12 +8,12 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PIL import Image
-from PySide6.QtCore import QPoint, QRectF
+from PySide6.QtCore import QPoint
 from PySide6.QtGui import QPalette
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton
+from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QMessageBox, QPushButton
 
 import prox_local
-from prox_local import Card, MAX_CARD_COPIES, ProxLocalApp
+from prox_local import Card, ProxLocalApp
 
 
 class DesktopAppTests(unittest.TestCase):
@@ -49,8 +48,7 @@ class DesktopAppTests(unittest.TestCase):
 
     def test_project_save_reopen_and_undo_redo(self):
         card = self.make_card("front.png")
-        card.count = 2
-        card.crop = (0.1, 0.1, 0.9, 0.9)
+        card.count = 4
         self.window.settings["column_offsets"] = [0.0, 1.0, 2.0]
         self.window.settings["row_offsets"] = [0.0, 1.0, 2.0]
         self.window.cards = [card]
@@ -60,8 +58,8 @@ class DesktopAppTests(unittest.TestCase):
         self.window.cards.clear()
         self.window._open_project_from(project_path)
         self.assertEqual(len(self.window.cards), 1)
-        self.assertEqual(self.window.cards[0].count, 2)
-        self.assertEqual(tuple(self.window.cards[0].crop), card.crop)
+        self.assertEqual(self.window.cards[0].path, card.path)
+        self.assertEqual(self.window.cards[0].count, 4)
         self.assertEqual(self.window.settings["column_offsets"], [0.0, 1.0, 2.0])
         self.assertEqual(self.window.settings["row_offsets"], [0.0, 1.0, 2.0])
 
@@ -71,6 +69,47 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(len(self.window.cards), 1)
         self.window.redo()
         self.assertEqual(len(self.window.cards), 2)
+
+    def test_project_ignores_removed_card_options_and_migrates_cut_lines(self):
+        card = self.make_card("legacy.png")
+        path = os.path.join(self.temp_dir.name, "legacy.proxlocal.json")
+        with open(path, "w", encoding="utf-8") as file:
+            json.dump(
+                {
+                    "format": "prox-local-project",
+                    "version": 1,
+                    "settings": {
+                        "trim_marks": False,
+                        "trim_mark_width": 12,
+                        "show_labels": True,
+                        "dark_mode": False,
+                        "fit_mode": "Fill (crop)",
+                    },
+                    "back_path": "removed-back.png",
+                    "cards": [
+                        {
+                            "path": card.path,
+                            "count": 3,
+                            "rotation": 360,
+                            "crop": "invalid",
+                        }
+                    ],
+                },
+                file,
+            )
+        self.window._open_project_from(path)
+        self.assertEqual([item.path for item in self.window.cards], [card.path])
+        self.assertEqual(self.window.cards[0].count, 3)
+        self.assertFalse(self.window.settings["cut_lines"])
+        self.assertEqual(self.window.settings["cut_line_width"], 12)
+        self.assertNotIn("dark_mode", self.window.settings)
+        self.assertEqual(self.window.colors["background"], "#11151b")
+
+        saved = self.window.project_data()
+        self.assertEqual(saved["cards"], [{"path": card.path, "count": 3}])
+        self.assertNotIn("trim_marks", saved["settings"])
+        self.assertNotIn("trim_mark_width", saved["settings"])
+        self.assertNotIn("back_path", saved)
 
     def test_project_rejects_copy_counts_over_sixty(self):
         path = os.path.join(self.temp_dir.name, "invalid.proxlocal.json")
@@ -92,12 +131,28 @@ class DesktopAppTests(unittest.TestCase):
     def test_main_window_and_library_controls_are_present(self):
         labels = {widget.text() for widget in self.window.findChildren(QLabel)}
         labels.update(widget.text() for widget in self.window.findChildren(QPushButton))
+        labels.update(widget.text() for widget in self.window.findChildren(QCheckBox))
         self.assertIn("Open project", labels)
         self.assertIn("Save project", labels)
         self.assertIn("Card library", labels)
         self.assertIn("Print preview", labels)
         self.assertIn("PROX LOCAL v{}".format(prox_local.APP_VERSION), labels)
         self.assertEqual(self.window.windowTitle(), "Prox Local v{}".format(prox_local.APP_VERSION))
+        self.assertNotIn("CARD PRINT STUDIO", labels)
+        self.assertNotIn("Crop", labels)
+        self.assertNotIn("Rotate", labels)
+        self.assertNotIn("Copies in print run", labels)
+        self.assertNotIn("Print name labels", labels)
+        self.assertNotIn("Dark mode", labels)
+        self.assertNotIn("Trim marks", labels)
+        self.assertNotIn("Image fit", labels)
+        self.assertNotIn("Set card back…", labels)
+        self.assertIn("Cut lines", labels)
+        self.assertEqual(self.window.card_tree.columnCount(), 3)
+        self.assertEqual(
+            [self.window.card_tree.horizontalHeaderItem(index).text() for index in range(3)],
+            ["Image", "Qty", "Pixels"],
+        )
 
     def test_selection_highlights_are_transparent(self):
         palette = self.window.palette()
@@ -112,27 +167,14 @@ class DesktopAppTests(unittest.TestCase):
         self.window.cards = [self.make_card("first.png"), self.make_card("second.png", "blue")]
         self.window.refresh_cards()
         self.window.card_tree.selectRow(0)
-        self.window.set_selected_count(4)
-        self.assertEqual(self.window.cards[0].count, 4)
         self.window.duplicate_selected()
         self.assertEqual(len(self.window.cards), 3)
-        self.window.rotate_selected()
-        self.assertEqual(self.window.cards[1].rotation, 90)
         self.window.delete_selected()
         self.assertEqual(len(self.window.cards), 2)
         self.window.undo()
         self.assertEqual(len(self.window.cards), 3)
 
-    def test_card_context_menu_keeps_quick_quantity_choices(self):
-        self.window.cards = [self.make_card("first.png")]
-        self.window.refresh_cards()
-        self.window.card_tree.selectRow(0)
-        actions = [action.text() for action in self.window.card_menu.actions() if not action.isSeparator()]
-        self.assertEqual(actions, ["1", "2", "3", "4", "Other…"])
-        self.window.card_menu.actions()[2].trigger()
-        self.assertEqual(self.window.cards[0].count, 3)
-
-    def test_preview_context_menu_selects_the_clicked_card(self):
+    def test_right_click_preview_card_sets_copy_amount(self):
         self.window.cards = [self.make_card("first.png"), self.make_card("second.png", "blue")]
         self.window.refresh_cards()
         self.qt_app.processEvents()
@@ -152,10 +194,22 @@ class DesktopAppTests(unittest.TestCase):
             self.window.show_preview_context_menu(x, y, QPoint(30, 40))
         popup.assert_called_once()
         self.assertEqual(self.window.selected_index(), 1)
+        actions = [action.text() for action in self.window.card_menu.actions() if not action.isSeparator()]
+        self.assertEqual(actions, ["1", "2", "3", "4", "Other…"])
+
+        self.window.card_menu.actions()[2].trigger()
+        self.assertEqual(self.window.cards[1].count, 3)
+        self.assertEqual(self.window.card_tree.item(1, 1).text(), "3")
+        self.assertEqual(len(self.window.expanded_cards()), 4)
+        with patch("prox_local_core.library.QInputDialog.getInt", return_value=(8, True)) as prompt:
+            self.window.prompt_card_amount()
+        self.assertEqual(prompt.call_args.args[3:], (5, 5, 60))
+        self.assertEqual(self.window.cards[1].count, 8)
+        self.assertEqual(self.window.card_tree.item(1, 1).text(), "8")
+        self.assertEqual(len(self.window.expanded_cards()), 9)
 
     def test_clear_all_cards_confirms_and_is_undoable(self):
         self.window.cards = [self.make_card("first.png"), self.make_card("second.png", "blue")]
-        self.window.cards[0].count = 3
         self.window.refresh_cards()
 
         with patch(
@@ -172,10 +226,9 @@ class DesktopAppTests(unittest.TestCase):
             self.window.clear_all_cards()
         self.assertEqual(self.window.cards, [])
         self.assertEqual(self.window.page_index, 0)
-        self.assertEqual(self.window.count_var.value(), 1)
         self.assertEqual(self.window.status.text(), "All cards cleared")
         self.window.undo()
-        self.assertEqual([card.count for card in self.window.cards], [3, 1])
+        self.assertEqual(len(self.window.cards), 2)
 
     def test_preview_drag_reorders_cards(self):
         first = self.make_card("first.png")
@@ -210,6 +263,30 @@ class DesktopAppTests(unittest.TestCase):
         self.window.drag_end(*target)
         self.assertIs(self.window.cards[0], second)
         self.assertIs(self.window.cards[1], first)
+
+    def test_preview_click_selects_card_in_library(self):
+        self.window.cards = [self.make_card("first.png"), self.make_card("second.png", "blue")]
+        self.window.refresh_cards()
+        self.qt_app.processEvents()
+        page_x, page_y, width, height, layout, _ = self.window._preview_geometry
+        x_mm = (
+            layout["start_x"]
+            + self.window.settings["card_width"]
+            + 2 * layout["bleed"]
+            + self.window.settings["gap"]
+            + layout["bleed"]
+            + self.window.settings["card_width"] / 2
+        )
+        y_mm = layout["start_y"] + layout["bleed"] + self.window.settings["card_height"] / 2
+        point = (
+            page_x + round(x_mm * width / layout["page_width"]),
+            page_y + round(y_mm * height / layout["page_height"]),
+        )
+
+        self.window.card_tree.selectRow(0)
+        self.window.drag_start(*point)
+        self.window.drag_end(*point)
+        self.assertEqual(self.window.selected_index(), 1)
 
     def test_preview_hit_testing_ignores_gap(self):
         self.window.vars["gap"].setText("8")
@@ -265,14 +342,14 @@ class DesktopAppTests(unittest.TestCase):
 
     def test_export_settings_enforce_supported_ranges(self):
         self.assertEqual(self.window.read_settings()["dpi"], 1200)
-        self.assertEqual(self.window.read_settings()["trim_mark_width"], 10)
-        self.window.vars["trim_mark_width"].setText("17")
-        self.assertEqual(self.window.read_settings()["trim_mark_width"], 17)
+        self.assertEqual(self.window.read_settings()["cut_line_width"], 10)
+        self.window.vars["cut_line_width"].setText("17")
+        self.assertEqual(self.window.read_settings()["cut_line_width"], 17)
         self.window.vars["dpi"].setText("1201")
         with self.assertRaisesRegex(ValueError, "72 and 1200"):
             self.window.read_settings()
         self.window.vars["dpi"].setText("1200")
-        self.window.vars["trim_mark_width"].setText("21")
+        self.window.vars["cut_line_width"].setText("21")
         with self.assertRaisesRegex(ValueError, "1 and 20"):
             self.window.read_settings()
 
@@ -285,20 +362,6 @@ class DesktopAppTests(unittest.TestCase):
         )
         self.assertEqual(layout["column_offsets"][0], 1.5)
         self.assertEqual(layout["row_offsets"][0], -2.0)
-
-    def test_crop_dialog_returns_normalized_selection(self):
-        from prox_local_core.dialogs import CropDialog
-
-        dialog = CropDialog(self.window, self.make_card("crop.png", size=(500, 700)))
-        dialog.canvas.selection = QRectF(
-            0,
-            0,
-            dialog.preview.width / 2,
-            dialog.preview.height / 2,
-        )
-        dialog.apply()
-        for actual, expected in zip(dialog.result, (0.0, 0.0, 0.5, 0.5)):
-            self.assertAlmostEqual(actual, expected)
 
     def test_pdf_export_runs_in_background_and_reports_completion(self):
         self.window.vars["dpi"].setText("72")
@@ -317,20 +380,3 @@ class DesktopAppTests(unittest.TestCase):
         self.wait_until(lambda: self.window.status.text().startswith("PDF exported:"))
         with open(output, "rb") as file:
             self.assertTrue(file.read(5).startswith(b"%PDF"))
-
-    def test_duplex_pdf_export_writes_front_and_back_pages(self):
-        self.window.vars["dpi"].setText("72")
-        self.window.settings_changed()
-        self.window.cards = [self.make_card("front.png", size=(400, 600))]
-        self.window.back_path = self.make_card("back.png", "navy", size=(400, 600)).path
-        self.window.refresh_cards()
-        output = os.path.join(self.temp_dir.name, "duplex.pdf")
-        with patch(
-            "prox_local_core.exporting.QFileDialog.getSaveFileName",
-            return_value=(output, "PDF document (*.pdf)"),
-        ):
-            self.window.export_pdf()
-        self.wait_until(lambda: self.window.status.text().startswith("PDF exported:"))
-        with open(output, "rb") as file:
-            data = file.read()
-        self.assertEqual(len(re.findall(rb"/Type\s*/Page\b", data)), 2)

@@ -27,7 +27,6 @@ class ProxLocalApp(QMainWindow, UIMixin, ThemeMixin, CardLibraryMixin, ProjectMi
         self.setMinimumSize(1040, 700)
         self.settings = copy.deepcopy(DEFAULTS)
         self.cards = []
-        self.back_path = None
         self.page_index = 0
         self.project_path = None
         self.history = []

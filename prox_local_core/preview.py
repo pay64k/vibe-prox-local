@@ -1,5 +1,4 @@
 from bisect import bisect_right
-import copy
 import os
 import queue
 import threading
@@ -20,7 +19,6 @@ class PreviewCanvas(QWidget):
         self.app = app
         self.setMinimumSize(320, 280)
         self.setMouseTracking(True)
-        self.setContextMenuPolicy(Qt.ContextMenuPolicy.DefaultContextMenu)
         self._pixmap = QPixmap()
         self._message = "SHEET READY FOR CARDS"
         self._show_empty_hint = True
@@ -130,13 +128,7 @@ class PreviewMixin:
             len(items),
             preview_size,
             tuple(
-                (
-                    self._preview_file_key(card.path),
-                    card.count,
-                    card.rotation,
-                    tuple(card.crop) if card.crop else None,
-                    copy_number,
-                )
+                (self._preview_file_key(card.path), copy_number)
                 for card, copy_number in page_items
             ),
         )
@@ -146,13 +138,7 @@ class PreviewMixin:
         if page_key in self._preview_page_cache or page_key in self._preview_pending:
             return page_key
         page_items = items[page_index * layout["capacity"] : (page_index + 1) * layout["capacity"]]
-        snapshot_items = [
-            (
-                Card(card.path, card.count, card.rotation, tuple(card.crop) if card.crop else None),
-                copy_number,
-            )
-            for card, copy_number in page_items
-        ]
+        snapshot_items = [(Card(card.path, card.count), copy_number) for card, copy_number in page_items]
         job = (page_key, dict(settings), dict(layout), snapshot_items, preview_dpi, preview_size)
         with self._preview_job_lock:
             if self._preview_stop_event.is_set():
@@ -339,14 +325,20 @@ class PreviewMixin:
         target = self._item_index_at(x, y)
         source = self._drag_start_index
         self._drag_start_index = None
-        if target is None or target == source or self.settings["sort_by_name"]:
+        if target is None:
             return
-        expanded = self.expanded_cards()
-        capacity = layout_for(self.settings, len(expanded))["capacity"]
+        expanded_cards = self.expanded_cards()
+        capacity = layout_for(self.settings, len(expanded_cards))["capacity"]
         absolute_source = self.page_index * capacity + source
+        if target == source:
+            card = expanded_cards[absolute_source][0]
+            self.card_tree.selectRow(self.cards.index(card))
+            return
+        if self.settings["sort_by_name"]:
+            return
         absolute_target = self.page_index * capacity + target
-        source_card = expanded[absolute_source][0]
-        target_card = expanded[absolute_target][0]
+        source_card = expanded_cards[absolute_source][0]
+        target_card = expanded_cards[absolute_target][0]
         if source_card is target_card:
             return
         self.snapshot()
@@ -369,4 +361,4 @@ class PreviewMixin:
         if card_index is None:
             return
         self.card_tree.selectRow(card_index)
-        self.popup_card_menu(global_position)
+        self.card_menu.exec(global_position)

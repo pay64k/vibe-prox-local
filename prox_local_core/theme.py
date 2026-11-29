@@ -3,22 +3,21 @@ from PySide6.QtGui import QColor, QPalette
 
 class ThemeMixin:
     def apply_theme(self):
-        dark = bool(self.settings.get("dark_mode"))
         colors = {
-            "background": "#11151b" if dark else "#f2f4f8",
-            "header": "#191f28" if dark else "#ffffff",
-            "surface": "#1b222c" if dark else "#ffffff",
-            "panel": "#202833" if dark else "#f9fafc",
-            "soft": "#293341" if dark else "#edf0f5",
-            "line": "#354151" if dark else "#dce2eb",
-            "text": "#e9edf4" if dark else "#202938",
-            "muted": "#9aa7b8" if dark else "#718096",
+            "background": "#11151b",
+            "header": "#191f28",
+            "surface": "#1b222c",
+            "panel": "#202833",
+            "soft": "#293341",
+            "line": "#354151",
+            "text": "#e9edf4",
+            "muted": "#9aa7b8",
             "accent": "#8b83ff",
             "accent_hover": "#a39dff",
             "accent_text": "#10131b",
             "primary": "#ef65c2",
             "primary_hover": "#ff83d2",
-            "canvas": "#12171e" if dark else "#dfe5ec",
+            "canvas": "#12171e",
         }
         self.colors = colors
         self.setStyleSheet(
