@@ -32,7 +32,7 @@ The desktop UI uses PySide6 6.12 or newer; `rendering.py` and the project file f
 - In the Page tab, **Adjust row/column offsets…** opens numeric controls in millimeters for each grid row and column. Each offset moves the whole row/column from its normal position: positive moves columns right and rows down; negative moves them left/up.
 - Row and column offsets apply by index on every page. Missing offset entries mean 0 mm; new projects show all offsets as 0 mm. Offsets are saved in project settings.
 - `layout_for` calculates the positions shared by rendering and preview hit testing. It rejects layouts where offsets make rows/columns overlap or move cards outside paper margins.
-- Images are fitted within card bounds without cropping. Bleed extends image pixels outside the unchanged trim size. Cut lines are outside-only and extend toward paper edges only in the direction of the corresponding outside edge; they must not cross neighboring card artwork. Preview scales line width to its preview DPI.
+- Images are scaled up or down to fill card bounds, preserving aspect ratio with a centered crop where needed; low-resolution images may appear soft when enlarged. Bleed extends image pixels outside the unchanged trim size. Cut lines are outside-only and extend toward paper edges only in the direction of the corresponding outside edge; they must not cross neighboring card artwork. Preview scales line width to its preview DPI.
 - Cut lines are enabled by default with a 10 px width; their width range is 1–20 px.
 - Other settings include card dimensions/presets, paper and orientation, rounded corners, and sorting.
 

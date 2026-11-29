@@ -78,11 +78,27 @@ class RenderingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "do not fit"):
             layout_for(settings, 1)
 
-    def test_card_images_are_contained_without_cropping(self):
+    def test_card_images_fill_card_bounds_with_centered_crop(self):
         image = load_card_image(Card(self.card_path), DEFAULTS, (100, 100))
         self.assertEqual(image.size, (100, 100))
-        self.assertEqual(image.getpixel((0, 50)), (255, 255, 255))
+        self.assertEqual(image.getpixel((0, 50)), (190, 40, 50))
         self.assertEqual(image.getpixel((50, 50)), (190, 40, 50))
+        self.assertEqual(image.getpixel((50, 0)), (190, 40, 50))
+
+    def test_low_resolution_card_images_fill_bounds_without_distorting_aspect_ratio(self):
+        small_path = os.path.join(self.temp_dir.name, "small-card.png")
+        source = Image.new("RGB", (40, 80), "white")
+        source.paste((0, 0, 0), (15, 30, 25, 50))
+        source.save(small_path)
+
+        image = load_card_image(Card(small_path), DEFAULTS, (100, 100))
+
+        self.assertEqual(image.size, (100, 100))
+        self.assertEqual(image.getpixel((0, 50)), (255, 255, 255))
+        self.assertLess(image.getpixel((50, 50))[0], 10)
+        dark_pixels = image.getchannel("R").point(lambda pixel: 255 if pixel < 128 else 0)
+        left, top, right, bottom = dark_pixels.getbbox()
+        self.assertAlmostEqual((right - left) / (bottom - top), 0.5, delta=0.06)
 
     def test_bleed_preserves_trim_art_and_extends_edge_pixels(self):
         width, height, dpi, x, y = 100, 150, 100, 80, 80

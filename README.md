@@ -56,7 +56,7 @@ Or, with Just installed, run `just test`.
 - Automatically paginate and export at a selectable DPI with page-level progress feedback; preview sheets are cached and prefetched in the background for responsive browsing.
 - Save and reopen project files (`.proxlocal.json`).
 - The card library shows each card's quantity. Right-click a card in the preview to set 1–4 copies or choose a custom amount from 5–60. Duplicate or remove cards, reorder them in the preview, and use undo/redo shortcuts.
-- Images are fitted inside the card without cropping. Configure edge-extended bleed outside the unchanged trim size, cut lines, and rounded corners.
+- Images are scaled up or down to fill the card while preserving their aspect ratio; mismatched image proportions are center-cropped, and low-resolution images may look soft when enlarged. Configure edge-extended bleed outside the unchanged trim size, cut lines, and rounded corners.
 - Sort by name and export print-ready PDF sheets with cut lines.
 - Use the fixed dark charcoal theme with periwinkle controls and a pink PDF export action.
 

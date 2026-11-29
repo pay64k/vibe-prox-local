@@ -42,10 +42,7 @@ def load_card_image(card, settings, size_px, image_cache=None, is_preview=False)
             if source.format == "PNG":
                 source.thumbnail(thumbnail_size, Image.Resampling.LANCZOS)
         image = ImageOps.exif_transpose(source).convert("RGB")
-    image.thumbnail(size_px, Image.Resampling.LANCZOS)
-    fitted = Image.new("RGB", size_px, "white")
-    fitted.paste(image, ((size_px[0] - image.width) // 2, (size_px[1] - image.height) // 2))
-    image = fitted
+    image = ImageOps.fit(image, size_px, method=Image.Resampling.LANCZOS)
     if image_cache is not None:
         image_cache[cache_key] = image
         while len(image_cache) > 48:
