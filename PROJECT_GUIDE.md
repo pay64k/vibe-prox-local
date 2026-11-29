@@ -62,6 +62,6 @@ This is a desktop application, not a website. Preserve the existing visual style
 - Keep `README.md` focused on running the app and user-facing features; link to this guide for implementation and behavior details.
 - Keep `justfile` recipes and `requirements-build.txt` in sync when changing run, test, or executable packaging workflows.
 - Runtime GUI dependencies are Pillow and PySide6; keep the minimum Qt binding version compatible with the Python version used in the Windows release workflow.
-- Publish releases by pushing a `v<VERSION>` tag; the GitHub Actions workflow verifies it against the root `VERSION` file before building or publishing.
+- Publish releases by manually running the **Release** workflow from the Actions UI. It uses the selected ref and publishes a GitHub Release tagged `v<VERSION>` from the root `VERSION` file.
 - Add or update focused tests for behavior changes. Run `python -m unittest discover -s tests -v` before considering a code change complete.
 - Keep `.gitignore` focused on generated caches, environments, build/test output, and OS files. Do not ignore user PDFs or project files by default.
