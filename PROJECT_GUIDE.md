@@ -34,6 +34,7 @@ The desktop UI uses PySide6 6.12 or newer; `rendering.py` and the project file f
 - `layout_for` calculates the positions shared by rendering and preview hit testing. It rejects layouts where offsets make rows/columns overlap or move cards outside paper margins.
 - Images are scaled up or down to fill card bounds, preserving aspect ratio with a centered crop where needed; low-resolution images may appear soft when enlarged. Bleed extends image pixels outside the unchanged trim size. Cut lines are outside-only and extend toward paper edges only in the direction of the corresponding outside edge; they must not cross neighboring card artwork. Preview scales line width to its preview DPI.
 - Cut lines are enabled by default with a 10 px width; their width range is 1–20 px.
+- PDF export is suggested with the same basename as the saved project file, in the project file's directory, with `.pdf` as the extension. Unsaved projects use `unsaved-project.pdf` regardless of project-name text.
 - Other settings include card dimensions/presets, paper and orientation, rounded corners, and sorting.
 
 ## Cards, projects, and interaction
@@ -49,13 +50,14 @@ The desktop UI uses PySide6 6.12 or newer; `rendering.py` and the project file f
 - Preview pages render asynchronously, with background prefetching and bounded caches. Qt widgets and `QPixmap` objects must only be accessed on the Qt main thread; workers return Pillow images through a queue polled by `QTimer`.
 - Preview page cache keys must remain hashable when settings or layout data include lists.
 - PDF pages render at the selected export DPI. Export runs in a background worker; progress/error events go through a queue and Qt updates happen on the main thread. Keep the progress dialog responsive and surface failures visibly.
+- Image-resolution warnings appear when an image is more than 10% below the required pixel width or height for the selected export DPI; unavailable image files remain warnings.
 - Large-image behavior matters. A reported stress case is 60 PNGs at 2944×4096, around 15 MB each. Validate performance changes against large image sets where practical.
 
 ## Visual direction
 
 This is a desktop application, not a website. Preserve the existing visual style unless the user asks for a redesign. The user previously rejected unsolicited visual redesigns.
-- The sidebar holds the PX brand and version above a tabbed card-library panel. The Cards, Page, Finish, and Actions tabs contain card management, page settings, print/finish settings, and project actions respectively. The ready/status message appears in Actions; the window has no separate top toolbar.
-- The print-preview header shows the card count and sheet number, without duplicate per-sheet capacity or grid-dimension text.
+- The sidebar holds the PX brand and version above a tabbed card-library panel. The Cards, Page, Finish, and Actions tabs contain card management, page settings, print/finish settings, and project actions respectively. Add cards and Add folder appear at the top of the Cards tab. The ready/status message appears in Actions; the window has no separate top toolbar.
+- The print-preview header shows the card count and sheet number, without duplicate per-sheet capacity or grid-dimension text. The footer has the Export PDF button; scrolling over the canvas changes sheets without previous/next buttons.
 - The Actions tab shows project actions first, followed by unboxed project details for name, description, decklist, and decklist URL. Save Project writes to the current project file; Save Project As opens the save dialog with a normalized suggested filename. The READY/status label remains at the bottom of the tab. These values are saved in the project JSON and restored when reopening it.
 - Save As suggests a Windows-safe, lowercase hyphenated filename based on the project name, with `.proxlocal.json` appended; untitled projects default to `untitled.proxlocal.json`.
 - Projects are not saved automatically. Opening another project or exiting prompts to save, discard, or cancel changes when the current project is dirty.

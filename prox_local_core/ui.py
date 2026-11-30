@@ -67,6 +67,16 @@ class UIMixin:
         cards_layout = QVBoxLayout(cards_tab)
         cards_layout.setContentsMargins(10, 12, 10, 10)
         cards_layout.setSpacing(9)
+        import_actions = QHBoxLayout()
+        import_actions.setSpacing(6)
+        for text, callback in (
+            ("Add cards", self.import_files),
+            ("Add folder", self.import_folder),
+        ):
+            button = QPushButton(text)
+            button.clicked.connect(callback)
+            import_actions.addWidget(button)
+        cards_layout.addLayout(import_actions)
         cards_layout.addWidget(QLabel("IMAGE FILES", objectName="Eyebrow"))
         help_label = QLabel("Drop images or folders here.")
         help_label.setWordWrap(True)
@@ -135,14 +145,11 @@ class UIMixin:
         self.canvas = PreviewCanvas(self, preview_panel)
         preview_layout.addWidget(self.canvas, 1)
         footer = QHBoxLayout()
-        footer.addWidget(QLabel("DRAG CARDS TO REORDER", objectName="Eyebrow"))
         footer.addStretch(1)
-        previous = QPushButton("←  Previous")
-        previous.clicked.connect(lambda: self.change_page(-1))
-        following = QPushButton("Next  →")
-        following.clicked.connect(lambda: self.change_page(1))
-        footer.addWidget(previous)
-        footer.addWidget(following)
+        export_button = QPushButton("Export PDF")
+        export_button.setObjectName("PrimaryButton")
+        export_button.clicked.connect(self.export_pdf)
+        footer.addWidget(export_button)
         preview_layout.addLayout(footer)
         workspace_layout.addWidget(preview_panel, 1)
 
@@ -222,12 +229,9 @@ class UIMixin:
 
         layout.addWidget(QLabel("PROJECT ACTIONS", objectName="Eyebrow"))
         for text, command, object_name in (
-            ("Add cards", self.import_files, ""),
-            ("Add folder", self.import_folder, ""),
             ("Open project", self.open_project, ""),
             ("Save project", self.save_project, ""),
             ("Save project as", self.save_project_as, ""),
-            ("Export PDF", self.export_pdf, "PrimaryButton"),
         ):
             button = QPushButton(text)
             button.setObjectName(object_name)

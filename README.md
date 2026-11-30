@@ -2,7 +2,7 @@
 
 Prox Local is a PySide6 desktop application for arranging local card images into print-ready PDF sheets. It runs on your computer and does not require a web service.
 
-- Import card images from files or folders.
+- Use **Add cards** or **Add folder** at the top of the Cards tab to import images.
 - Use the sidebar Cards, Page, Finish, and Actions tabs for library management, print settings, project commands, and project metadata (name, description, decklist, and decklist URL).
 - Use Save Project As in the Actions tab to choose a new project filename.
 - Save As suggests a normalized filename from the project name.
@@ -10,6 +10,7 @@ Prox Local is a PySide6 desktop application for arranging local card images into
 - Set copy counts and arrange cards in a live sheet preview.
 - Adjust card and paper sizes, spacing, bleed, cut lines, and other print settings.
 - Save and reopen projects, or export print-ready PDFs.
+- PDF export suggests the saved project filename as the PDF basename. Unsaved projects suggest `unsaved-project.pdf`.
 
 ![Prox Local main app showing the card library and print preview](./screenshots/main-app.png)
 
@@ -53,7 +54,8 @@ Or, with Just installed, run `just test`.
 - Import images individually or from a folder, or drag image files/folders from Windows Explorer into the app; arrange cards by dragging them on the preview.
 - Clear all cards in one confirmed action; this change can be undone.
 - Set standard/custom card dimensions, paper size, orientation, margins, card gap, and individual row/column offsets in millimeters.
-- Automatically paginate and export at a selectable DPI with page-level progress feedback; preview sheets are cached and prefetched in the background for responsive browsing.
+- Automatically paginate and export at a selectable DPI with page-level progress feedback; preview sheets are cached and prefetched in the background for responsive browsing. Scroll over the preview to change sheets; the Export PDF button is below it.
+- Export warns about image resolution only when an image is more than 10% below the pixel dimensions required at the selected DPI.
 - Save and reopen project files (`.proxlocal.json`).
 - The card library shows each card's quantity. Right-click a card in the preview to set 1–4 copies or choose a custom amount from 5–60. Duplicate or remove cards, reorder them in the preview, and use undo/redo shortcuts.
 - Images are scaled up or down to fill the card while preserving their aspect ratio; mismatched image proportions are center-cropped, and low-resolution images may look soft when enlarged. Configure edge-extended bleed outside the unchanged trim size, cut lines, and rounded corners.

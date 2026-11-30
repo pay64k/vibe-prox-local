@@ -11,6 +11,21 @@ from .rendering import render_page
 
 
 class ExportMixin:
+    def suggested_pdf_filename(self):
+        if not getattr(self, "project_path", None):
+            return "unsaved-project.pdf"
+        project_path = self.project_path
+        basename = os.path.basename(project_path)
+        lower_basename = basename.lower()
+        project_suffix = ".proxlocal.json"
+        if lower_basename.endswith(project_suffix):
+            stem = basename[:-len(project_suffix)]
+        else:
+            stem = os.path.splitext(basename)[0]
+        if not stem:
+            return ""
+        return os.path.join(os.path.dirname(project_path), stem + ".pdf")
+
     def _export_progress_dialog(self, total_pages):
         dialog = QProgressDialog("Rendering PDF pages", "", 0, total_pages, self)
         dialog.setWindowTitle("Exporting PDF")
@@ -27,11 +42,15 @@ class ExportMixin:
         warnings = []
         required_w = float(self.settings["card_width"]) / MM_PER_INCH * self.settings["dpi"]
         required_h = float(self.settings["card_height"]) / MM_PER_INCH * self.settings["dpi"]
+        minimum_resolution_ratio = 0.9
         for card in self.cards:
             try:
                 with Image.open(card.path) as image:
                     width, height = image.size
-                if width < required_w or height < required_h:
+                if (
+                    width < required_w * minimum_resolution_ratio
+                    or height < required_h * minimum_resolution_ratio
+                ):
                     warnings.append(
                         "{} ({}×{}, needs about {}×{})".format(
                             os.path.basename(card.path),
@@ -68,7 +87,7 @@ class ExportMixin:
         path, _selected_filter = QFileDialog.getSaveFileName(
             self,
             "Export print-ready PDF",
-            "",
+            self.suggested_pdf_filename(),
             "PDF document (*.pdf)",
         )
         if not path:

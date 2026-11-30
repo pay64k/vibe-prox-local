@@ -135,6 +135,57 @@ class DesktopAppTests(unittest.TestCase):
             "untitled.proxlocal.json",
         )
 
+    def test_pdf_export_suggests_saved_project_filename(self):
+        project_path = os.path.join(self.temp_dir.name, "Friday Draft.proxlocal.json")
+        self.window.project_path = project_path
+        self.window.cards = [self.make_card("print.png")]
+        self.window.refresh_cards()
+
+        with patch(
+            "prox_local_core.exporting.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.Yes,
+        ), patch(
+            "prox_local_core.exporting.QFileDialog.getSaveFileName",
+            return_value=("", ""),
+        ) as export_dialog:
+            self.window.export_pdf()
+
+        self.assertEqual(
+            export_dialog.call_args.args[2],
+            os.path.join(self.temp_dir.name, "Friday Draft.pdf"),
+        )
+
+    def test_pdf_export_suggests_unsaved_project_filename_for_unsaved_project(self):
+        self.window.project_path = None
+        self.window.project_name.setText("Named but unsaved")
+        self.window.cards = [self.make_card("print.png")]
+        self.window.refresh_cards()
+
+        with patch(
+            "prox_local_core.exporting.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.Yes,
+        ), patch(
+            "prox_local_core.exporting.QFileDialog.getSaveFileName",
+            return_value=("", ""),
+        ) as export_dialog:
+            self.window.export_pdf()
+
+        self.assertEqual(export_dialog.call_args.args[2], "unsaved-project.pdf")
+
+    def test_image_warnings_ignore_images_within_ten_percent_of_target_resolution(self):
+        self.window.settings["card_width"] = 25.4
+        self.window.settings["card_height"] = 25.4
+        self.window.settings["dpi"] = 1000
+        self.window.cards = [
+            self.make_card("at-threshold.png", size=(900, 1000)),
+            self.make_card("below-threshold.png", size=(899, 1000)),
+        ]
+
+        warnings = self.window.image_warnings()
+
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("below-threshold.png", warnings[0])
+
     def test_open_project_prompts_before_replacing_dirty_project(self):
         self.window.project_name.setText("Unsaved changes")
         self.assertTrue(self.window.project_is_dirty())
@@ -203,6 +254,30 @@ class DesktopAppTests(unittest.TestCase):
         self.assertNotIn("Image fit", labels)
         self.assertNotIn("Set card back…", labels)
         self.assertIn("Cut lines", labels)
+        cards_tab = self.window.notebook.widget(0)
+        actions_tab = self.window.notebook.widget(3)
+        preview_panel = self.window.canvas.parentWidget()
+        cards_buttons = {
+            button.text(): button for button in cards_tab.findChildren(QPushButton)
+        }
+        action_buttons = {button.text() for button in actions_tab.findChildren(QPushButton)}
+        preview_buttons = {
+            button.text(): button for button in preview_panel.findChildren(QPushButton)
+        }
+        self.assertIn("Add cards", cards_buttons)
+        self.assertIn("Add folder", cards_buttons)
+        self.assertNotIn("Add cards", action_buttons)
+        self.assertNotIn("Add folder", action_buttons)
+        self.assertNotIn("Export PDF", action_buttons)
+        self.assertIn("Export PDF", preview_buttons)
+        self.assertEqual(preview_buttons["Export PDF"].objectName(), "PrimaryButton")
+        self.assertNotIn("←  Previous", preview_buttons)
+        self.assertNotIn("Next  →", preview_buttons)
+        self.assertNotIn("DRAG CARDS TO REORDER", labels)
+        self.assertLess(
+            cards_buttons["Add cards"].mapTo(cards_tab, QPoint(0, 0)).y(),
+            self.window.card_tree.mapTo(cards_tab, QPoint(0, 0)).y(),
+        )
         self.assertEqual(self.window.card_tree.columnCount(), 3)
         self.assertEqual(
             [self.window.card_tree.horizontalHeaderItem(index).text() for index in range(3)],
