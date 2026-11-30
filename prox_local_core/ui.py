@@ -229,6 +229,7 @@ class UIMixin:
 
         layout.addWidget(QLabel("PROJECT ACTIONS", objectName="Eyebrow"))
         for text, command, object_name in (
+            ("New project", self.new_project, ""),
             ("Open project", self.open_project, ""),
             ("Save project", self.save_project, ""),
             ("Save project as", self.save_project_as, ""),

@@ -135,6 +135,33 @@ class DesktopAppTests(unittest.TestCase):
             "untitled.proxlocal.json",
         )
 
+    def test_new_project_resets_project_state(self):
+        card = self.make_card("print.png")
+        self.window.cards = [card]
+        self.window.refresh_cards()
+        self.window.project_name.setText("Modified project")
+        self.window.project_description.setPlainText("Description")
+        self.window.project_decklist.setPlainText("1x Print")
+        self.window.project_decklist_url.setText("https://example.com/deck")
+        self.window.settings["gap"] = 4.0
+        self.window.vars["gap"].setText("4")
+        self.window.project_path = os.path.join(self.temp_dir.name, "saved.proxlocal.json")
+
+        with patch(
+            "prox_local_core.projects.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.Discard,
+        ):
+            self.window.new_project()
+
+        self.assertEqual(self.window.cards, [])
+        self.assertIsNone(self.window.project_path)
+        self.assertEqual(self.window.project_name.text(), "")
+        self.assertEqual(self.window.project_description.toPlainText(), "")
+        self.assertEqual(self.window.project_decklist.toPlainText(), "")
+        self.assertEqual(self.window.project_decklist_url.text(), "")
+        self.assertEqual(self.window.settings["gap"], 0.0)
+        self.assertFalse(self.window.project_is_dirty())
+
     def test_pdf_export_suggests_saved_project_filename(self):
         project_path = os.path.join(self.temp_dir.name, "Friday Draft.proxlocal.json")
         self.window.project_path = project_path

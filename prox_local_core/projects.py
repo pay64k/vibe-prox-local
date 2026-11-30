@@ -24,6 +24,30 @@ class ProjectMixin:
             slug = "project-" + slug
         return slug + ".proxlocal.json"
 
+    def new_project(self):
+        if not self.confirm_discard_or_save("create a new project"):
+            return
+        self._building = True
+        self.settings = copy.deepcopy(DEFAULTS)
+        for key, value in self.settings.items():
+            if key in self.vars:
+                self._set_widget_value(self.vars[key], value)
+        self.vars["card_preset"].setCurrentText("Poker / Standard (63 x 88 mm)")
+        self.project_name.clear()
+        self.project_description.clear()
+        self.project_decklist.clear()
+        self.project_decklist_url.clear()
+        self._building = False
+        self.cards = []
+        self.project_path = None
+        self.page_index = 0
+        self.history.clear()
+        self.redo_history.clear()
+        self.refresh_cards()
+        self.apply_theme()
+        self._saved_project_data = copy.deepcopy(self.project_data())
+        self.status.setText("New project")
+
     def open_project(self):
         if not self.confirm_discard_or_save("open another project"):
             return
