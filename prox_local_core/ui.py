@@ -209,6 +209,7 @@ class UIMixin:
         self._check_row(print_form, "Cut lines", "cut_lines", self.settings["cut_lines"])
         self._entry_row(print_form, "Cut line width (px)", "cut_line_width", self.settings["cut_line_width"])
         self._check_row(print_form, "Sort by name", "sort_by_name", self.settings["sort_by_name"])
+        self._check_row(print_form, "Debug mode", "debug_mode", self.settings["debug_mode"])
         layout.addWidget(print_group)
 
         layout.addStretch(1)

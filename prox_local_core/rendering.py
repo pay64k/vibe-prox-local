@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from .config import MM_PER_INCH, Card
+from .debug_dimensions import draw_debug_dimensions
 
 
 def _card_image_cache_key(card, settings, size_px, is_preview):
@@ -87,6 +88,7 @@ def font_at_size(size):
         except OSError:
             pass
     return ImageFont.load_default()
+
 
 def draw_card(
     page,
@@ -249,4 +251,6 @@ def render_page(settings, layout, page_items, dpi=96, is_preview=False, image_ca
             draw = ImageDraw.Draw(page)
             draw.rectangle((x, y, x + card_w, y + card_h), fill="#ffe5e5", outline="#cc2222", width=2)
             draw.text((x + card_w // 2, y + card_h // 2), "IMAGE MISSING", fill="#aa0000", font=font_at_size(max(8, dpi // 20)), anchor="mm")
+    if settings.get("debug_mode", False) and not is_preview:
+        draw_debug_dimensions(page, settings, layout, len(page_items), dpi, font_at_size)
     return page

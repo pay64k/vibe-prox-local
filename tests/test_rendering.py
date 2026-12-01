@@ -30,6 +30,7 @@ class RenderingTests(unittest.TestCase):
     def test_new_project_defaults_and_grid_capacity(self):
         self.assertEqual(DEFAULTS["margin"], 0.0)
         self.assertEqual(DEFAULTS["gap"], 0.0)
+        self.assertFalse(DEFAULTS["debug_mode"])
         self.assertEqual(DEFAULTS["column_offsets"], [])
         self.assertEqual(DEFAULTS["row_offsets"], [])
         self.assertEqual(DEFAULTS["bleed"], 1.0)
@@ -37,6 +38,25 @@ class RenderingTests(unittest.TestCase):
         layout = layout_for(DEFAULTS, 20)
         self.assertEqual(layout["capacity"], 9)
         self.assertEqual(layout["pages"], 3)
+
+    def test_debug_dimensions_are_export_only(self):
+        settings = dict(DEFAULTS, cut_lines=False)
+        layout = layout_for(settings, 6)
+        cards = [(Card(self.card_path), index + 1) for index in range(6)]
+        plain_page = render_page(settings, layout, cards, dpi=96)
+        debug_settings = dict(settings, debug_mode=True)
+        debug_page = render_page(debug_settings, layout, cards, dpi=96)
+
+        difference = ImageChops.difference(plain_page, debug_page)
+        bounds = difference.getbbox()
+        self.assertIsNotNone(bounds)
+        scale = 96 / 25.4
+        self.assertLess(bounds[1], round(layout["row_positions"][0] * scale))
+        self.assertLess(bounds[0], round(layout["column_positions"][0] * scale))
+
+        plain_preview = render_page(settings, layout, cards, dpi=96, is_preview=True)
+        debug_preview = render_page(debug_settings, layout, cards, dpi=96, is_preview=True)
+        self.assertIsNone(ImageChops.difference(plain_preview, debug_preview).getbbox())
 
     def test_row_and_column_offsets_move_whole_grid_lines(self):
         settings = dict(

@@ -56,6 +56,7 @@ class DesktopAppTests(unittest.TestCase):
         self.window.project_description.setPlainText("Test deck")
         self.window.project_decklist.setPlainText("1x Front\n2x Back")
         self.window.project_decklist_url.setText("https://example.com/deck")
+        self.window.vars["debug_mode"].setChecked(True)
         self.window.cards = [card]
         self.window.refresh_cards()
         project_path = os.path.join(self.temp_dir.name, "deck.proxlocal.json")
@@ -71,6 +72,7 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(self.window.project_decklist_url.text(), "https://example.com/deck")
         self.assertEqual(self.window.settings["column_offsets"], [0.0, 1.0, 2.0])
         self.assertEqual(self.window.settings["row_offsets"], [0.0, 1.0, 2.0])
+        self.assertTrue(self.window.settings["debug_mode"])
 
         self.window.duplicate_selected()
         self.assertEqual(len(self.window.cards), 2)
@@ -111,6 +113,7 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(self.window.cards[0].count, 3)
         self.assertFalse(self.window.settings["cut_lines"])
         self.assertEqual(self.window.settings["cut_line_width"], 12)
+        self.assertFalse(self.window.settings["debug_mode"])
         self.assertNotIn("dark_mode", self.window.settings)
         self.assertEqual(self.window.colors["background"], "#11151b")
 
@@ -268,6 +271,7 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("Decklist URL", labels)
         self.assertIn("READY", labels)
         self.assertIn("Print preview", labels)
+        self.assertIn("Debug mode", labels)
         self.assertIn("PROX LOCAL", labels)
         self.assertIn("v{}".format(prox_local.APP_VERSION), labels)
         self.assertEqual(self.window.windowTitle(), "Prox Local v{}".format(prox_local.APP_VERSION))

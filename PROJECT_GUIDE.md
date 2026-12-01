@@ -16,7 +16,8 @@ Launch with `py -3.15 prox_local.py` or `start.bat`; with Just installed, `just 
 - `.github/workflows/release.yml`: pull requests run tests and build the Windows executable; a matching `v<VERSION>` tag additionally packages it and publishes a GitHub Release.
 - `prox_local_core/ui.py`, `theme.py`: PySide6 widgets and the fixed dark theme.
 - `prox_local_core/preview.py`: Qt preview widget, rendering jobs, caching, scrolling, hit testing, and card dragging.
-- `prox_local_core/rendering.py`: image preparation, page rendering, bleed, and cut lines.
+- `prox_local_core/rendering.py`: image preparation, card/page rendering, bleed, and cut lines.
+- `prox_local_core/debug_dimensions.py`: technical-drawing annotations used on PDF exports when Debug mode is enabled.
 - `prox_local_core/exporting.py`: asynchronous PDF export and Qt progress dialog.
 - `prox_local_core/projects.py`: project open/save.
 - `prox_local_core/library.py`: image import and card-library management.
@@ -34,6 +35,7 @@ The desktop UI uses PySide6 6.12 or newer; `rendering.py` and the project file f
 - `layout_for` calculates the positions shared by rendering and preview hit testing. It rejects layouts where offsets make rows/columns overlap or move cards outside paper margins.
 - Images are scaled up or down to fill card bounds, preserving aspect ratio with a centered crop where needed; low-resolution images may appear soft when enlarged. Bleed extends image pixels outside the unchanged trim size. Cut lines are outside-only and extend toward paper edges only in the direction of the corresponding outside edge; they must not cross neighboring card artwork. Preview scales line width to its preview DPI.
 - Cut lines are enabled by default with a 10 px width; their width range is 1–20 px.
+- Finish → Print Options includes a default-off **Debug mode** setting. When enabled, exported PDF pages show per-card trim and overall dimensions, bleed, horizontal/vertical gaps, and total active-layout dimensions, with small bleed/gap spans enlarged as leader-connected callouts. The dimension marks are drawn in the top and left areas of the sheet and are not added to previews. The setting is saved in project files; older files use the default-off setting.
 - PDF export is suggested with the same basename as the saved project file, in the project file's directory, with `.pdf` as the extension. Unsaved projects use `unsaved-project.pdf` regardless of project-name text.
 - Other settings include card dimensions/presets, paper and orientation, rounded corners, and sorting.
 

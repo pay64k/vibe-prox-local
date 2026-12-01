@@ -45,6 +45,7 @@ DEFAULTS = {
     "cut_lines": True,
     "cut_line_width": 10,
     "sort_by_name": False,
+    "debug_mode": False,
 }
 
 
