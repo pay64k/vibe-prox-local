@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from .config import Card
 from .splitters import RoundedSplitter
+from .theme import PRIMARY_COLOR
 from .upscaler.card_library import (
     LIBRARY_CATEGORIES,
     CardLibrary,
@@ -202,16 +203,22 @@ class LibraryWorkflowMixin:
         selected_row = None
         for row, path in enumerate(paths):
             thumbnail = QPixmap(str(path))
+            has_upscaled = self.card_library.contains_upscaled(path)
             if not thumbnail.isNull():
                 thumbnail = thumbnail.scaled(
                     self.library_grid.iconSize(),
                     Qt.AspectRatioMode.KeepAspectRatio,
                     Qt.TransformationMode.SmoothTransformation,
                 )
+                if has_upscaled:
+                    self._draw_upscaled_badge(thumbnail)
             item = QListWidgetItem(QIcon(thumbnail), path.name)
             item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter)
             item.setData(Qt.ItemDataRole.UserRole, str(path))
-            item.setToolTip(str(path))
+            tooltip = str(path)
+            if has_upscaled:
+                tooltip += "\nUpscaled version available"
+            item.setToolTip(tooltip)
             self.library_grid.addItem(item)
             if select_path and os.path.normcase(str(path)) == os.path.normcase(str(select_path)):
                 selected_row = row
@@ -224,6 +231,24 @@ class LibraryWorkflowMixin:
             self.library_grid.setCurrentRow(0)
         elif not paths:
             self._show_library_details(None, None)
+
+    @staticmethod
+    def _draw_upscaled_badge(thumbnail):
+        size = 24
+        x = thumbnail.width() - size - 5
+        y = 5
+        painter = QPainter(thumbnail)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor("#17111a"), 1))
+        painter.setBrush(QColor(PRIMARY_COLOR))
+        painter.drawEllipse(x, y, size, size)
+        pen = QPen(QColor("#17111a"), 2)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawLine(x + 6, y + 12, x + 10, y + 16)
+        painter.drawLine(x + 10, y + 16, x + 18, y + 8)
 
     def _selected_library_paths(self):
         paths = []

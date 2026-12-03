@@ -381,6 +381,28 @@ class DesktopAppTests(unittest.TestCase):
         )
         self.assertIs(self.window.workflow_tab_bar.parentWidget(), self.window.brand_header)
         self.assertEqual(self.window.workflow_tab_bar.count(), self.window.workflow_tabs.count())
+        header_layout = self.window.brand_header.layout()
+        header_margins = header_layout.contentsMargins()
+        available_header_width = (
+            self.window.brand_header.contentsRect().width()
+            - header_margins.left()
+            - header_margins.right()
+        )
+        self.assertEqual(
+            self.window.workflow_tab_bar.width(),
+            int(available_header_width * 0.7),
+        )
+        self.window.resize(1200, 860)
+        self.qt_app.processEvents()
+        available_header_width = (
+            self.window.brand_header.contentsRect().width()
+            - header_margins.left()
+            - header_margins.right()
+        )
+        self.assertEqual(
+            self.window.workflow_tab_bar.width(),
+            int(available_header_width * 0.7),
+        )
         self.assertTrue(self.window.workflow_tab_bar.expanding())
         self.assertFalse(self.window.workflow_tab_bar.usesScrollButtons())
         self.assertEqual(
@@ -512,6 +534,11 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("QLabel { background: transparent; }", stylesheet)
         self.assertIn("QCheckBox, QRadioButton { background: transparent; }", stylesheet)
         self.assertIn("QTabWidget, QTabBar", stylesheet)
+        self.assertIn("QTabBar#WorkflowTabBar::tab:selected", stylesheet)
+        self.assertIn(
+            "background: {};".format(self.window.colors["primary"]),
+            stylesheet,
+        )
 
     def test_card_actions_and_undo(self):
         self.window.cards = [self.make_card("first.png"), self.make_card("second.png", "blue")]
@@ -735,6 +762,37 @@ class DesktopAppTests(unittest.TestCase):
             self.assertEqual(open_image.call_count, 1)
             self.window._image_size(card.path)
             self.assertEqual(open_image.call_count, 1)
+
+    def test_library_thumbnail_marks_only_available_upscaled_images(self):
+        source = self.make_card("badge-card.png")
+        original = self.window.card_library.add_manual_images([Path(source.path)])[0]
+        self.window._refresh_library_grid(original)
+        item = self.window.library_grid.item(0)
+        thumbnail = item.icon().pixmap(self.window.library_grid.iconSize()).toImage()
+        primary_color = QColor(self.window.colors["primary"])
+        self.assertFalse(
+            any(
+                thumbnail.pixelColor(x, y) == primary_color
+                for y in range(thumbnail.height())
+                for x in range(thumbnail.width())
+            )
+        )
+        self.assertNotIn("Upscaled version available", item.toolTip())
+
+        output = self.window.card_library.output_path_for(original)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (2000, 2800), "blue").save(output)
+        self.window._refresh_library_grid(original)
+        item = self.window.library_grid.item(0)
+        thumbnail = item.icon().pixmap(self.window.library_grid.iconSize()).toImage()
+        self.assertTrue(
+            any(
+                thumbnail.pixelColor(x, y) == primary_color
+                for y in range(thumbnail.height())
+                for x in range(thumbnail.width())
+            )
+        )
+        self.assertIn("Upscaled version available", item.toolTip())
 
     def test_library_image_queues_for_upscale_and_arranger_uses_saved_upscale(self):
         source = self.make_card("library-card.png")

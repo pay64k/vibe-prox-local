@@ -1,6 +1,9 @@
 from PySide6.QtGui import QColor, QPalette
 
 
+PRIMARY_COLOR = "#ef65c2"
+
+
 class ThemeMixin:
     def apply_theme(self):
         colors = {
@@ -15,7 +18,7 @@ class ThemeMixin:
             "accent": "#8b83ff",
             "accent_hover": "#a39dff",
             "accent_text": "#10131b",
-            "primary": "#ef65c2",
+            "primary": PRIMARY_COLOR,
             "primary_hover": "#ff83d2",
             "canvas": "#12171e",
         }
@@ -92,6 +95,19 @@ class ThemeMixin:
             QTabBar::tab:selected {{
                 color: {text}; background: {panel}; font-weight: 700;
                 border: 0;
+            }}
+            QTabBar#WorkflowTabBar {{ background: transparent; }}
+            QTabBar#WorkflowTabBar::tab {{
+                color: {text}; background: #3b2b3a; border: 1px solid #60435a;
+                border-radius: 7px; padding: 6px 10px; margin: 0 3px 0 0;
+            }}
+            QTabBar#WorkflowTabBar::tab:hover {{ background: #53374e; }}
+            QTabBar#WorkflowTabBar::tab:selected {{
+                color: #17111a; background: {primary}; border-color: {primary};
+                font-weight: 700;
+            }}
+            QTabBar#WorkflowTabBar::tab:selected:hover {{
+                background: {primary_hover}; border-color: {primary_hover};
             }}
             QLineEdit, QTextEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
                 color: {text}; background: {panel}; border: 1px solid {line};

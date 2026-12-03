@@ -43,6 +43,18 @@ class StatusLabel(QLabel):
             self.messageChanged.emit(text)
 
 
+class AppHeader(QFrame):
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        layout = self.layout()
+        tab_bar = getattr(self, "workflow_tab_bar", None)
+        if layout is None or tab_bar is None:
+            return
+        margins = layout.contentsMargins()
+        available_width = self.contentsRect().width() - margins.left() - margins.right()
+        tab_bar.setFixedWidth(int(available_width * 0.7))
+
+
 class UIMixin:
     def _layout_settings(self):
         if getattr(self, "_ui_state_unavailable", False):
@@ -140,7 +152,7 @@ class UIMixin:
         root_layout.addWidget(self.main_splitter, 1)
 
     def _build_app_header(self, parent_layout):
-        header = QFrame(objectName="AppHeader")
+        header = AppHeader(objectName="AppHeader")
         self.brand_header = header
         layout = QHBoxLayout(header)
         layout.setContentsMargins(12, 5, 14, 5)
@@ -153,10 +165,13 @@ class UIMixin:
         layout.addLayout(brand)
         layout.addSpacing(12)
         self.workflow_tab_bar = QTabBar(header)
+        self.workflow_tab_bar.setObjectName("WorkflowTabBar")
         self.workflow_tab_bar.setExpanding(True)
         self.workflow_tab_bar.setUsesScrollButtons(False)
         self.workflow_tab_bar.setElideMode(Qt.TextElideMode.ElideRight)
-        layout.addWidget(self.workflow_tab_bar, 1)
+        header.workflow_tab_bar = self.workflow_tab_bar
+        layout.addWidget(self.workflow_tab_bar)
+        layout.addStretch(1)
         parent_layout.addWidget(header)
 
     def _build_console_panel(self):
