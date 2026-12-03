@@ -42,6 +42,7 @@ class ThemeMixin:
                 border-radius: 12px;
             }}
             QFrame#Panel {{ background: {panel}; border-radius: 9px; }}
+            QFrame#LibraryDetails {{ background: transparent; border: 0; }}
             QLabel#BrandMark {{
                 color: {accent_text}; background: {accent};
                 border-radius: 9px; font-size: 12pt; font-weight: 800;

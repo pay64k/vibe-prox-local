@@ -312,7 +312,10 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("Print preview", labels)
         self.assertIn("Card library", labels)
         self.assertIn("Upscaler queue", labels)
-        self.assertIn("PDF exporter", labels)
+        self.assertNotIn("PDF exporter", labels)
+        self.assertFalse(
+            any(label.startswith("Export the arranged cards") for label in labels)
+        )
         self.assertIn("Debug mode", labels)
         self.assertIn("PROX LOCAL", labels)
         self.assertIn("v{}".format(prox_local.APP_VERSION), labels)
@@ -467,9 +470,7 @@ class DesktopAppTests(unittest.TestCase):
             self.assertIs(self.window.main_splitter.widget(1), self.window.console_panel)
 
     def test_workflow_control_panels_are_on_the_right(self):
-        self.assertEqual(
-            self.window.library_splitter.widget(1).widget().objectName(), "Sidebar"
-        )
+        self.assertEqual(self.window.library_splitter.widget(1).objectName(), "Sidebar")
         upscaler_panel = self.window.upscaler_splitter.widget(1)
         self.assertEqual(upscaler_panel.objectName(), "Sidebar")
         for control in (
@@ -491,11 +492,25 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(
             self.window.exporter_splitter.widget(1).widget().objectName(), "Sidebar"
         )
+        self.assertIsInstance(self.window.library_preview_splitter, RoundedSplitter)
+        self.assertEqual(
+            self.window.library_preview_splitter.orientation(),
+            Qt.Orientation.Vertical,
+        )
+        self.assertIs(
+            self.window.library_preview_splitter.widget(0),
+            self.window.library_preview,
+        )
+        self.assertEqual(
+            self.window.library_preview_splitter.widget(1).objectName(),
+            "LibraryDetailsScroll",
+        )
 
     def test_window_and_splitter_sizes_restore_from_ui_settings(self):
         self.window.resize(1040, 740)
         self.window.main_splitter.setSizes([520, 140])
         self.window.library_splitter.setSizes([650, 330])
+        self.window.library_preview_splitter.setSizes([360, 240])
         self.window.upscaler_splitter.setSizes([680, 300])
         self.window.arranger_splitter.setSizes([680, 330])
         self.window.exporter_splitter.setSizes([680, 330])
@@ -510,6 +525,7 @@ class DesktopAppTests(unittest.TestCase):
             for name in (
                 "main_splitter",
                 "library_splitter",
+                "library_preview_splitter",
                 "upscaler_splitter",
                 "arranger_splitter",
                 "exporter_splitter",
@@ -813,6 +829,13 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(self.window.library_detail_upscaled_path.text(), str(output))
         self.assertGreater(self.window.library_grid.iconSize().height(), 100)
         self.assertFalse(self.window.library_preview.pixmap().isNull())
+        initial_preview_size = self.window.library_preview.pixmap().size()
+        self.window.library_preview_splitter.setSizes([380, 140])
+        self.qt_app.processEvents()
+        self.assertNotEqual(
+            self.window.library_preview.pixmap().size(),
+            initial_preview_size,
+        )
 
         self.window.send_library_to_upscaler()
         self.assertEqual(len(self.window._upscale_queue_paths), 1)

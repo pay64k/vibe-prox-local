@@ -83,6 +83,7 @@ class UIMixin:
         return (
             ("main", self.main_splitter),
             ("library", self.library_splitter),
+            ("library_preview", self.library_preview_splitter),
             ("upscaler", self.upscaler_splitter),
             ("arranger", self.arranger_splitter),
             ("exporter", self.exporter_splitter),

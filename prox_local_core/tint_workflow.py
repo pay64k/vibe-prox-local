@@ -91,13 +91,6 @@ class TintWorkflowMixin:
         layout = QVBoxLayout(page)
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(12)
-        layout.addWidget(QLabel("PDF exporter", objectName="SectionTitle"))
-        layout.addWidget(
-            QLabel(
-                "Export the arranged cards as a print-ready PDF. Optional CMYK tint is applied "
-                "as a transparent overlay so image data is not flattened again."
-            )
-        )
 
         workspace = RoundedSplitter(Qt.Orientation.Horizontal, page)
         workspace.setChildrenCollapsible(False)

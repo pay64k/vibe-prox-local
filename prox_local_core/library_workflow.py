@@ -40,6 +40,35 @@ from .upscaler.image_engine import SUPPORTED_SUFFIXES
 from .upscaler.limitless_import import CardImageFetchError
 
 
+class ResizableImagePreview(QLabel):
+    def __init__(self, text):
+        super().__init__(text)
+        self._source_pixmap = QPixmap()
+
+    def set_source_pixmap(self, pixmap):
+        self._source_pixmap = pixmap
+        self._update_scaled_pixmap()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._update_scaled_pixmap()
+
+    def _update_scaled_pixmap(self):
+        if self._source_pixmap.isNull():
+            super().setPixmap(QPixmap())
+            return
+        size = self.contentsRect().size()
+        if size.isEmpty():
+            return
+        super().setPixmap(
+            self._source_pixmap.scaled(
+                size,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        )
+
+
 class LibraryWorkflowMixin:
     def _initialize_library_workflow(self):
         try:
@@ -114,23 +143,28 @@ class LibraryWorkflowMixin:
         self.library_grid.currentItemChanged.connect(self._show_library_details)
         splitter.addWidget(self.library_grid)
 
-        details_scroll = QScrollArea()
-        details_scroll.setWidgetResizable(True)
-        details_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         details = QFrame(objectName="Sidebar")
         detail_layout = QVBoxLayout(details)
         detail_layout.setContentsMargins(18, 10, 10, 10)
         detail_layout.setSpacing(10)
 
-        self.library_preview = QLabel("Select an image to inspect it")
+        self.library_preview_splitter = RoundedSplitter(
+            Qt.Orientation.Vertical, details
+        )
+        self.library_preview_splitter.setChildrenCollapsible(False)
+        self.library_preview = ResizableImagePreview("Select an image to inspect it")
         self.library_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.library_preview.setMinimumSize(220, 280)
+        self.library_preview.setMinimumSize(220, 180)
         self.library_preview.setObjectName("ImagePreview")
-        detail_layout.addWidget(self.library_preview, 1)
+        self.library_preview_splitter.addWidget(self.library_preview)
 
+        details_content = QFrame(objectName="LibraryDetails")
+        details_content_layout = QVBoxLayout(details_content)
+        details_content_layout.setContentsMargins(0, 0, 0, 0)
+        details_content_layout.setSpacing(10)
         self.library_detail_name = QLabel("No image selected", objectName="SectionTitle")
         self.library_detail_name.setWordWrap(True)
-        detail_layout.addWidget(self.library_detail_name)
+        details_content_layout.addWidget(self.library_detail_name)
         detail_form = QFormLayout()
         self.library_detail_category = QLabel("—")
         self.library_detail_size = QLabel("—")
@@ -150,14 +184,14 @@ class LibraryWorkflowMixin:
         ):
             field.setWordWrap(True)
             detail_form.addRow(label, field)
-        detail_layout.addLayout(detail_form)
+        details_content_layout.addLayout(detail_form)
 
         self.library_open_original = QPushButton("Open original")
         self.library_open_original.clicked.connect(self.open_library_original)
-        detail_layout.addWidget(self.library_open_original)
+        details_content_layout.addWidget(self.library_open_original)
         self.library_open_upscaled = QPushButton("Open upscaled")
         self.library_open_upscaled.clicked.connect(self.open_library_upscaled)
-        detail_layout.addWidget(self.library_open_upscaled)
+        details_content_layout.addWidget(self.library_open_upscaled)
 
         transfer = QHBoxLayout()
         self.library_send_upscaler = QPushButton("Send to upscaler")
@@ -168,9 +202,19 @@ class LibraryWorkflowMixin:
         self.library_send_arranger.clicked.connect(self.send_library_to_arranger)
         transfer.addWidget(self.library_send_upscaler)
         transfer.addWidget(self.library_send_arranger)
-        detail_layout.addLayout(transfer)
-        details_scroll.setWidget(details)
-        splitter.addWidget(details_scroll)
+        details_content_layout.addLayout(transfer)
+        details_scroll = QScrollArea()
+        details_scroll.setObjectName("LibraryDetailsScroll")
+        details_scroll.setWidgetResizable(True)
+        details_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        details_scroll.setMinimumHeight(120)
+        details_scroll.setWidget(details_content)
+        self.library_preview_splitter.addWidget(details_scroll)
+        self.library_preview_splitter.setStretchFactor(0, 3)
+        self.library_preview_splitter.setStretchFactor(1, 2)
+        self.library_preview_splitter.setSizes([380, 240])
+        detail_layout.addWidget(self.library_preview_splitter, 1)
+        splitter.addWidget(details)
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 2)
         splitter.setSizes([650, 360])
@@ -267,7 +311,7 @@ class LibraryWorkflowMixin:
         value = item.data(Qt.ItemDataRole.UserRole) if item else None
         path = Path(value) if value else None
         if path is None:
-            self.library_preview.clear()
+            self.library_preview.set_source_pixmap(QPixmap())
             self.library_preview.setText("Select an image to inspect it")
             self.library_detail_name.setText("No image selected")
             for field in (
@@ -288,14 +332,9 @@ class LibraryWorkflowMixin:
 
         pixmap = QPixmap(str(path))
         if not pixmap.isNull():
-            self.library_preview.setPixmap(
-                pixmap.scaled(
-                    self.library_preview.size(),
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-            )
+            self.library_preview.set_source_pixmap(pixmap)
         else:
+            self.library_preview.set_source_pixmap(QPixmap())
             self.library_preview.setText("Preview unavailable")
         self.library_detail_name.setText(path.name)
         try:
