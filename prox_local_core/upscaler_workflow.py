@@ -53,8 +53,8 @@ class UpscalerWorkflowMixin:
     def _build_upscaler_page(self):
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(12)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
 
         workspace = RoundedSplitter(Qt.Orientation.Horizontal, page)
         workspace.setChildrenCollapsible(False)

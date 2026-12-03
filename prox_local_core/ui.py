@@ -214,6 +214,7 @@ class UIMixin:
         page = QWidget()
         page_layout = QVBoxLayout(page)
         page_layout.setContentsMargins(0, 0, 0, 0)
+        page_layout.setSpacing(0)
         workspace = RoundedSplitter(Qt.Orientation.Horizontal, page)
         workspace.setChildrenCollapsible(False)
         self.arranger_splitter = workspace

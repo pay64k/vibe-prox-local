@@ -66,6 +66,35 @@ class CardLibraryTests(unittest.TestCase):
             self.assertEqual(repeated, first)
             self.assertEqual(first[0].read_bytes(), source.read_bytes())
 
+    def test_remove_image_deletes_original_and_upscaled_version(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            library = CardLibrary(root / "library")
+            library.initialize()
+            source = root / "source.png"
+            source.write_bytes(png_bytes())
+            original = library.add_manual_images([source])[0]
+            output = library.output_path_for(original)
+            output.write_bytes(png_bytes())
+
+            library.remove_image(original)
+
+            self.assertFalse(original.exists())
+            self.assertFalse(output.exists())
+
+    def test_remove_image_rejects_files_outside_the_library(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            library = CardLibrary(root / "library")
+            library.initialize()
+            external = root / "external.png"
+            external.write_bytes(png_bytes())
+
+            with self.assertRaises(ValueError):
+                library.remove_image(external)
+
+            self.assertTrue(external.exists())
+
     def test_limitless_import_reuses_previous_quantity_named_file(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             library = CardLibrary(Path(directory) / "library")

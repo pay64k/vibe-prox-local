@@ -4,7 +4,7 @@ import threading
 from pathlib import Path
 
 from PIL import Image, ImageOps
-from PySide6.QtCore import QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QItemSelectionModel, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QDialog,
@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListView,
     QListWidget,
     QListWidgetItem,
@@ -100,10 +101,11 @@ class LibraryWorkflowMixin:
     def _build_library_page(self):
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(12)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
 
         header = QHBoxLayout()
+        header.setContentsMargins(0, 14, 0, 0)
         title = QLabel("Card library", objectName="SectionTitle")
         header.addWidget(title)
         header.addStretch(1)
@@ -112,6 +114,14 @@ class LibraryWorkflowMixin:
         layout.addLayout(header)
 
         actions = QHBoxLayout()
+        actions.setContentsMargins(0, 0, 0, 0)
+        self.library_search = QLineEdit(objectName="LibrarySearch")
+        self.library_search.setPlaceholderText("Search cards...")
+        self.library_search.setClearButtonEnabled(True)
+        self.library_search.setMinimumWidth(180)
+        self.library_search.setMaximumWidth(280)
+        self.library_search.textChanged.connect(self._filter_library_grid)
+        actions.addWidget(self.library_search, 1)
         for text, callback in (
             ("Import local images", self.import_library_images),
             ("Import Limitless decklist", self.open_limitless_import),
@@ -120,6 +130,10 @@ class LibraryWorkflowMixin:
             button = QPushButton(text)
             button.clicked.connect(callback)
             actions.addWidget(button)
+        self.library_delete_button = QPushButton("Delete selected")
+        self.library_delete_button.setEnabled(False)
+        self.library_delete_button.clicked.connect(self.delete_selected_library_images)
+        actions.addWidget(self.library_delete_button)
         self.send_deck_button = QPushButton("Send fetched deck to arranger")
         self.send_deck_button.setEnabled(False)
         self.send_deck_button.clicked.connect(self.send_fetched_deck_to_arranger)
@@ -141,6 +155,9 @@ class LibraryWorkflowMixin:
         self.library_grid.setSpacing(6)
         self.library_grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.library_grid.currentItemChanged.connect(self._show_library_details)
+        self.library_grid.itemSelectionChanged.connect(
+            self._update_library_delete_button
+        )
         splitter.addWidget(self.library_grid)
 
         details = QFrame(objectName="Sidebar")
@@ -223,7 +240,10 @@ class LibraryWorkflowMixin:
         self.library_status = self._status_label(
             "Import images or paste a Limitless-format decklist.", "Library"
         )
-        layout.addWidget(self.library_status)
+        status_layout = QHBoxLayout()
+        status_layout.setContentsMargins(0, 0, 0, 12)
+        status_layout.addWidget(self.library_status)
+        layout.addLayout(status_layout)
         self._refresh_library_grid()
         return page
 
@@ -275,6 +295,33 @@ class LibraryWorkflowMixin:
             self.library_grid.setCurrentRow(0)
         elif not paths:
             self._show_library_details(None, None)
+        self._filter_library_grid(self.library_search.text())
+
+    def _filter_library_grid(self, query):
+        if not hasattr(self, "library_grid"):
+            return
+        query = query.strip().casefold()
+        current_item = self.library_grid.currentItem()
+        matching_items = []
+        for row in range(self.library_grid.count()):
+            item = self.library_grid.item(row)
+            matches = query in item.text().casefold()
+            self.library_grid.setRowHidden(row, not matches)
+            if matches:
+                matching_items.append(item)
+            elif item.isSelected():
+                item.setSelected(False)
+
+        if current_item is not None and not current_item.isHidden():
+            return
+        self.library_grid.clearSelection()
+        if matching_items:
+            self.library_grid.setCurrentItem(
+                matching_items[0],
+                QItemSelectionModel.SelectionFlag.ClearAndSelect,
+            )
+        else:
+            self.library_grid.setCurrentRow(-1)
 
     @staticmethod
     def _draw_upscaled_badge(thumbnail):
@@ -283,6 +330,7 @@ class LibraryWorkflowMixin:
         y = 5
         painter = QPainter(thumbnail)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setOpacity(0.7)
         painter.setPen(QPen(QColor("#17111a"), 1))
         painter.setBrush(QColor(PRIMARY_COLOR))
         painter.drawEllipse(x, y, size, size)
@@ -301,6 +349,53 @@ class LibraryWorkflowMixin:
             if path:
                 paths.append(Path(path))
         return paths
+
+    def _update_library_delete_button(self):
+        self.library_delete_button.setEnabled(bool(self.library_grid.selectedItems()))
+
+    def delete_selected_library_images(self):
+        paths = self._selected_library_paths()
+        if not paths:
+            return
+        answer = QMessageBox.question(
+            self,
+            "Delete selected images",
+            f"Permanently delete {len(paths)} selected image(s) and any upscaled "
+            "versions? This cannot be undone and may affect projects that use these files.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        deleted = []
+        failures = []
+        for path in paths:
+            try:
+                self.card_library.remove_image(path)
+            except (OSError, ValueError) as error:
+                failures.append("{}: {}".format(path.name, error))
+            else:
+                deleted.append(path)
+
+        self._refresh_library_grid()
+        if failures:
+            self.library_status.setText(
+                "{} image(s) deleted; {} could not be deleted.".format(
+                    len(deleted), len(failures)
+                )
+            )
+            QMessageBox.critical(
+                self,
+                "Could not delete all selected images",
+                "Some images could not be deleted:\n\n{}".format("\n".join(failures)),
+            )
+        else:
+            self.library_status.setText(
+                "Deleted {} image(s) and any available upscaled versions.".format(
+                    len(deleted)
+                )
+            )
 
     def _current_library_path(self):
         item = self.library_grid.currentItem()

@@ -311,6 +311,7 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("READY", labels)
         self.assertIn("Print preview", labels)
         self.assertIn("Card library", labels)
+        self.assertIn("Delete selected", labels)
         self.assertIn("Upscaler queue", labels)
         self.assertNotIn("PDF exporter", labels)
         self.assertFalse(
@@ -471,8 +472,46 @@ class DesktopAppTests(unittest.TestCase):
 
     def test_workflow_control_panels_are_on_the_right(self):
         self.assertEqual(self.window.library_splitter.widget(1).objectName(), "Sidebar")
+        library_page_margins = (
+            self.window.workflow_tabs.widget(0).layout().contentsMargins()
+        )
+        self.assertEqual(
+            (
+                library_page_margins.left(),
+                library_page_margins.top(),
+                library_page_margins.right(),
+                library_page_margins.bottom(),
+            ),
+            (0, 0, 0, 0),
+        )
+        library_page_layout = self.window.workflow_tabs.widget(0).layout()
+        header_margins = library_page_layout.itemAt(0).layout().contentsMargins()
+        self.assertEqual(
+            (header_margins.left(), header_margins.top(), header_margins.right()),
+            (0, 14, 0),
+        )
+        actions_margins = library_page_layout.itemAt(1).layout().contentsMargins()
+        self.assertEqual(
+            (actions_margins.left(), actions_margins.right()),
+            (0, 0),
+        )
+        status_margins = library_page_layout.itemAt(3).layout().contentsMargins()
+        self.assertEqual(
+            (status_margins.left(), status_margins.right()),
+            (0, 0),
+        )
         upscaler_panel = self.window.upscaler_splitter.widget(1)
         self.assertEqual(upscaler_panel.objectName(), "Sidebar")
+        for page in (
+            self.window.workflow_tabs.widget(1),
+            self.window.workflow_tabs.widget(2),
+            self.window.workflow_tabs.widget(3),
+        ):
+            margins = page.layout().contentsMargins()
+            self.assertEqual(
+                (margins.left(), margins.top(), margins.right(), margins.bottom()),
+                (0, 0, 0, 0),
+            )
         for control in (
             self.window.upscale_engine,
             self.window.install_ai_button,
@@ -491,6 +530,10 @@ class DesktopAppTests(unittest.TestCase):
         )
         self.assertEqual(
             self.window.exporter_splitter.widget(1).widget().objectName(), "Sidebar"
+        )
+        self.assertEqual(
+            self.window.exporter_splitter.widget(1).widget().layout().contentsMargins(),
+            self.window.arranger_splitter.widget(1).layout().contentsMargins(),
         )
         self.assertIsInstance(self.window.library_preview_splitter, RoundedSplitter)
         self.assertEqual(
@@ -779,6 +822,38 @@ class DesktopAppTests(unittest.TestCase):
             self.window._image_size(card.path)
             self.assertEqual(open_image.call_count, 1)
 
+    def test_library_search_filters_card_filenames_and_clearing_restores_all(self):
+        actions_layout = self.window.workflow_tabs.widget(0).layout().itemAt(1).layout()
+        self.assertIs(actions_layout.itemAt(0).widget(), self.window.library_search)
+        cards = [
+            self.make_card("Blue-Eyes.png", color="blue"),
+            self.make_card("dark-magician.png", color="green"),
+            self.make_card("Red-Eyes.png", color="red"),
+        ]
+        self.window.card_library.add_manual_images([Path(card.path) for card in cards])
+        self.window._refresh_library_grid()
+
+        self.window.library_search.setText("rEd")
+        visible_names = [
+            self.window.library_grid.item(row).text()
+            for row in range(self.window.library_grid.count())
+            if not self.window.library_grid.isRowHidden(row)
+        ]
+        self.assertEqual(visible_names, ["Red-Eyes.png"])
+        self.assertEqual(
+            self.window._current_library_path().name,
+            "Red-Eyes.png",
+        )
+
+        self.window.library_search.clear()
+        self.assertEqual(
+            sum(
+                not self.window.library_grid.isRowHidden(row)
+                for row in range(self.window.library_grid.count())
+            ),
+            3,
+        )
+
     def test_library_thumbnail_marks_only_available_upscaled_images(self):
         source = self.make_card("badge-card.png")
         original = self.window.card_library.add_manual_images([Path(source.path)])[0]
@@ -801,14 +876,44 @@ class DesktopAppTests(unittest.TestCase):
         self.window._refresh_library_grid(original)
         item = self.window.library_grid.item(0)
         thumbnail = item.icon().pixmap(self.window.library_grid.iconSize()).toImage()
-        self.assertTrue(
-            any(
-                thumbnail.pixelColor(x, y) == primary_color
-                for y in range(thumbnail.height())
-                for x in range(thumbnail.width())
-            )
+        self.assertEqual(
+            thumbnail.pixelColor(thumbnail.width() - 21, 12),
+            QColor(244, 71, 136),
         )
         self.assertIn("Upscaled version available", item.toolTip())
+
+    def test_library_delete_selected_confirms_and_removes_both_versions(self):
+        source = self.make_card("delete-card.png")
+        original = self.window.card_library.add_manual_images([Path(source.path)])[0]
+        output = self.window.card_library.output_path_for(original)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (2000, 2800), "blue").save(output)
+        self.window._refresh_library_grid(original)
+        self.window.library_grid.setCurrentRow(0)
+        self.assertTrue(self.window.library_delete_button.isEnabled())
+
+        with patch(
+            "prox_local_core.library_workflow.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.No,
+        ) as confirm:
+            self.window.library_delete_button.click()
+
+        confirm.assert_called_once()
+        self.assertIn("cannot be undone", confirm.call_args.args[2])
+        self.assertIn("projects that use these files", confirm.call_args.args[2])
+        self.assertTrue(original.is_file())
+        self.assertTrue(output.is_file())
+
+        with patch(
+            "prox_local_core.library_workflow.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.Yes,
+        ):
+            self.window.library_delete_button.click()
+
+        self.assertFalse(original.exists())
+        self.assertFalse(output.exists())
+        self.assertEqual(self.window.library_grid.count(), 0)
+        self.assertFalse(self.window.library_delete_button.isEnabled())
 
     def test_library_image_queues_for_upscale_and_arranger_uses_saved_upscale(self):
         source = self.make_card("library-card.png")

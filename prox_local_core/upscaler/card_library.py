@@ -104,6 +104,13 @@ class CardLibrary:
         output.unlink()
         return True
 
+    def remove_image(self, source: Path) -> None:
+        self.category_for_source(source)
+        output = self.output_path_for(source)
+        if output.exists() or output.is_symlink():
+            output.unlink()
+        source.unlink()
+
     def upscale_mode(self, source: Path) -> str:
         output = self.output_path_for(source)
         if not output.exists():

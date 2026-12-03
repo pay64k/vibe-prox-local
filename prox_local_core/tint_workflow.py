@@ -89,8 +89,8 @@ class TintWorkflowMixin:
     def _build_exporter_page(self):
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(12)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
 
         workspace = RoundedSplitter(Qt.Orientation.Horizontal, page)
         workspace.setChildrenCollapsible(False)
@@ -119,7 +119,7 @@ class TintWorkflowMixin:
         controls_scroll.setFrameShape(QFrame.Shape.NoFrame)
         controls = QFrame(objectName="Sidebar")
         controls_layout = QVBoxLayout(controls)
-        controls_layout.setContentsMargins(8, 8, 8, 8)
+        controls_layout.setContentsMargins(14, 14, 14, 14)
         controls_layout.setSpacing(12)
         controls_layout.addWidget(QLabel("EXPORT SETTINGS", objectName="Eyebrow"))
 
