@@ -11,10 +11,11 @@ Launch with `py -3.15 prox_local.py` or `start.bat`; with Just installed, `just 
 ## Architecture
 
 - `prox_local.py`: PySide6 desktop launcher and compatibility exports.
-- `prox_local_core/app.py`: Qt main window, application state, shortcuts, and composition of workflow mixins.
+- `prox_local_core/app.py`: Qt main window, application state, shortcuts, saved window/splitter geometry, and composition of workflow mixins.
 - `prox_local_core/config.py`: app name/version, defaults, card and paper dimensions, grid layout, and position validation. The root `VERSION` file is the single release-version source and is included in PyInstaller builds.
 - `.github/workflows/release.yml`: pull requests run tests and build the Windows executable; a matching `v<VERSION>` tag additionally packages it and publishes a GitHub Release.
 - `prox_local_core/ui.py`, `theme.py`: PySide6 widgets, the persistent app header/console, and the fixed dark theme.
+- `prox_local_core/splitters.py`: resizable panel splitters with rounded, custom-painted handles.
 - `prox_local_core/preview.py`: Qt preview widget, rendering jobs, caching, scrolling, hit testing, and card dragging.
 - `prox_local_core/rendering.py`: image preparation, card/page rendering, bleed, and cut lines.
 - `prox_local_core/debug_dimensions.py`: technical-drawing annotations used on PDF exports when Debug mode is enabled.
@@ -46,7 +47,7 @@ The desktop UI uses PySide6 6.12 or newer and PyMuPDF for optional PDF tinting; 
 
 ## Workflow tabs, projects, and interaction
 
-- The main window has four workflow tabs: Library, Upscaler, Arranger, and Exporter. Prox Local branding remains in the app header and a timestamped console stays visible below the tabs, aggregating status messages from each workflow. The Arranger retains its Cards, Page, Finish, and Actions tabs.
+- The main window has four workflow tabs: Library, Upscaler, Arranger, and Exporter. The full-width top row holds Prox Local branding at the left and workflow tabs beside it. A timestamped console stays below the tabs and aggregates status messages from each workflow; a vertical rounded-handle splitter lets the user resize it. Side-by-side panels in every workflow use horizontal rounded-handle splitters: the Library grid, Upscaler queue, Arranger preview, and Exporter preview are on the left, while card details or workflow controls are on the right. Window geometry and all five splitter states are saved in `%LOCALAPPDATA%\\ProxLocal\\ui-state.ini` and restored at startup.
 - The Library imports local image files into the card library or fetches full-size Limitless card art from pasted decklists. It presents larger thumbnails in a selectable grid; selecting a card shows its preview, image dimensions, category, upscale state/model, and original/upscaled file paths, with actions to open either version in the system image viewer, queue it for upscaling, or send it to the Arranger.
 - The Upscaler accepts Library selections and reports overall progress, per-image progress/state, and elapsed processing time. It uses 4× Detail, Smooth, and Pixel art filters or separately installed local CPU Real-ESRGAN models.
 - The Arranger continues to manage copy counts and print layout. Each card stores its original path and may store an optional upscaled path; rendering and export use the upscaled file while it exists, and otherwise fall back to the original. Export warns about originals without an available upscale.
@@ -70,7 +71,7 @@ The desktop UI uses PySide6 6.12 or newer and PyMuPDF for optional PDF tinting; 
 ## Visual direction
 
 This is a desktop application, not a website. Preserve the existing visual style unless the user asks for a redesign. The user previously rejected unsolicited visual redesigns.
-- The top-level workflow tabs keep the existing fixed dark theme, periwinkle controls, and pink primary export action. The persistent app header holds the PX brand/version; the Arranger sidebar holds its Cards, Page, Finish, and Actions tabs. The bottom console aggregates timestamped messages from the Library, Upscaler, Arranger, and Exporter statuses.
+- The top-level workflow tabs keep the existing fixed dark theme, periwinkle controls, and pink primary export action. The full-width top row holds the PX brand/version beside the workflow selector; the Arranger's right sidebar holds its Cards, Page, Finish, and Actions tabs. The bottom console aggregates timestamped messages from the Library, Upscaler, Arranger, and Exporter statuses and can be resized vertically. Side-by-side workflow panels can be resized horizontally with rounded handles that match the panel corners. The window size and main, Library, Upscaler, Arranger, and Exporter splitter sizes persist between launches.
 - Print-preview headers show the card count and sheet number, without duplicate per-sheet capacity or grid-dimension text. Scrolling over either canvas changes sheets without previous/next buttons. PDF export and tint controls appear beside the Exporter preview.
 - The Actions tab shows project actions first, followed by unboxed project details for name, description, decklist, and decklist URL. New Project prompts before discarding dirty changes and resets cards, settings, metadata, and project-file state to the fresh-project defaults. Open Project and Save Project prompt or persist existing projects; Save Project writes to the current project file; Save Project As opens the save dialog with a normalized suggested filename. The READY/status label remains at the bottom of the tab. These values are saved in the project JSON and restored when reopening it.
 - Save As suggests a Windows-safe, lowercase hyphenated filename based on the project name, with `.proxlocal.json` appended; untitled projects default to `untitled.proxlocal.json`.

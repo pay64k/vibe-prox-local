@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QListView,
@@ -20,13 +21,13 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
-    QSplitter,
     QVBoxLayout,
     QWidget,
     QAbstractItemView,
 )
 
 from .config import Card
+from .splitters import RoundedSplitter
 from .upscaler.card_library import (
     LIBRARY_CATEGORIES,
     CardLibrary,
@@ -96,7 +97,8 @@ class LibraryWorkflowMixin:
         actions.addStretch(1)
         layout.addLayout(actions)
 
-        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter = RoundedSplitter(Qt.Orientation.Horizontal)
+        self.library_splitter = splitter
         self.library_grid = QListWidget()
         self.library_grid.setViewMode(QListView.ViewMode.IconMode)
         self.library_grid.setResizeMode(QListView.ResizeMode.Adjust)
@@ -114,10 +116,11 @@ class LibraryWorkflowMixin:
         details_scroll = QScrollArea()
         details_scroll.setWidgetResizable(True)
         details_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        details = QWidget()
+        details = QFrame(objectName="Sidebar")
         detail_layout = QVBoxLayout(details)
         detail_layout.setContentsMargins(18, 10, 10, 10)
         detail_layout.setSpacing(10)
+
         self.library_preview = QLabel("Select an image to inspect it")
         self.library_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.library_preview.setMinimumSize(220, 280)

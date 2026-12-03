@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
     QFormLayout,
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -21,6 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .splitters import RoundedSplitter
 from .upscaler.cpu_runtime import (
     AIEngineError,
     AIInstallError,
@@ -54,38 +56,21 @@ class UpscalerWorkflowMixin:
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(12)
 
+        workspace = RoundedSplitter(Qt.Orientation.Horizontal, page)
+        workspace.setChildrenCollapsible(False)
+        self.upscaler_splitter = workspace
+        layout.addWidget(workspace, 1)
+
+        queue_panel = QFrame(objectName="PreviewPanel")
+        queue_layout = QVBoxLayout(queue_panel)
+        queue_layout.setContentsMargins(15, 14, 15, 12)
+        queue_layout.setSpacing(10)
         header = QHBoxLayout()
         header.addWidget(QLabel("Upscaler queue", objectName="SectionTitle"))
         header.addStretch(1)
         self.upscale_count = QLabel("0 images", objectName="Eyebrow")
         header.addWidget(self.upscale_count)
-        layout.addLayout(header)
-
-        controls = QHBoxLayout()
-        controls.addWidget(QLabel("Engine"))
-        self.upscale_engine = QComboBox()
-        self.upscale_engine.addItems([engine.value for engine in Engine])
-        self.upscale_engine.setMinimumWidth(280)
-        controls.addWidget(self.upscale_engine)
-        self.upscale_engine_hint = QLabel()
-        self.upscale_engine_hint.setWordWrap(True)
-        controls.addWidget(self.upscale_engine_hint, 1)
-        self.upscale_engine.currentTextChanged.connect(self._update_upscale_engine_hint)
-        layout.addLayout(controls)
-
-        ai_row = QHBoxLayout()
-        self.install_ai_button = QPushButton("Install CPU AI (~220 MB)")
-        self.install_ai_button.clicked.connect(self.install_upscale_ai)
-        ai_row.addWidget(self.install_ai_button)
-        self.ai_install_status = self._status_label("", "Upscaler")
-        self.ai_install_status.setWordWrap(True)
-        ai_row.addWidget(self.ai_install_status, 1)
-        layout.addLayout(ai_row)
-
-        self.upscale_overall_progress = QProgressBar()
-        self.upscale_overall_progress.setRange(0, 100)
-        self.upscale_overall_progress.setValue(0)
-        layout.addWidget(self.upscale_overall_progress)
+        queue_layout.addLayout(header)
         self.upscale_table = QTableWidget(0, 4)
         self.upscale_table.setHorizontalHeaderLabels(("Original image", "Status", "Progress", "Time"))
         self.upscale_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -96,13 +81,41 @@ class UpscalerWorkflowMixin:
         self.upscale_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.upscale_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.upscale_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
-        layout.addWidget(self.upscale_table, 1)
+        queue_layout.addWidget(self.upscale_table, 1)
+        workspace.addWidget(queue_panel)
 
-        buttons = QHBoxLayout()
+        controls_panel = QFrame(objectName="Sidebar")
+        controls_panel.setMinimumWidth(300)
+        controls_layout = QVBoxLayout(controls_panel)
+        controls_layout.setContentsMargins(14, 14, 14, 14)
+        controls_layout.setSpacing(10)
+        controls_layout.addWidget(QLabel("UPSCALE ENGINE", objectName="Eyebrow"))
+        self.upscale_engine = QComboBox()
+        self.upscale_engine.addItems([engine.value for engine in Engine])
+        controls_layout.addWidget(self.upscale_engine)
+        self.upscale_engine_hint = QLabel()
+        self.upscale_engine_hint.setWordWrap(True)
+        controls_layout.addWidget(self.upscale_engine_hint)
+        self.upscale_engine.currentTextChanged.connect(self._update_upscale_engine_hint)
+
+        controls_layout.addWidget(QLabel("CPU AI RUNTIME", objectName="Eyebrow"))
+        self.install_ai_button = QPushButton("Install CPU AI (~220 MB)")
+        self.install_ai_button.clicked.connect(self.install_upscale_ai)
+        controls_layout.addWidget(self.install_ai_button)
+        self.ai_install_status = self._status_label("", "Upscaler")
+        self.ai_install_status.setWordWrap(True)
+        controls_layout.addWidget(self.ai_install_status)
+
+        controls_layout.addWidget(QLabel("QUEUE PROGRESS", objectName="Eyebrow"))
+        self.upscale_overall_progress = QProgressBar()
+        self.upscale_overall_progress.setRange(0, 100)
+        self.upscale_overall_progress.setValue(0)
+        controls_layout.addWidget(self.upscale_overall_progress)
+
         self.upscale_clear_button = QPushButton("Clear queue")
         self.upscale_clear_button.clicked.connect(self.clear_upscale_queue)
-        buttons.addWidget(self.upscale_clear_button)
-        buttons.addStretch(1)
+        controls_layout.addWidget(self.upscale_clear_button)
+        buttons = QHBoxLayout()
         self.upscale_cancel_button = QPushButton("Cancel")
         self.upscale_cancel_button.setEnabled(False)
         self.upscale_cancel_button.clicked.connect(self.cancel_upscale)
@@ -111,11 +124,18 @@ class UpscalerWorkflowMixin:
         self.upscale_start_button.setObjectName("AccentButton")
         self.upscale_start_button.clicked.connect(self.start_upscale_queue)
         buttons.addWidget(self.upscale_start_button)
-        layout.addLayout(buttons)
+        controls_layout.addLayout(buttons)
         self.upscale_status = self._status_label(
             "Choose images from the Library tab to build the queue.", "Upscaler"
         )
-        layout.addWidget(self.upscale_status)
+        self.upscale_status.setWordWrap(True)
+        controls_layout.addWidget(self.upscale_status)
+        controls_layout.addStretch(1)
+        workspace.addWidget(controls_panel)
+        workspace.setStretchFactor(0, 1)
+        workspace.setStretchFactor(1, 0)
+        workspace.setSizes([820, 360])
+
         self._update_upscale_engine_hint(self.upscale_engine.currentText())
         self._update_ai_install_status()
         self._refresh_upscale_queue()

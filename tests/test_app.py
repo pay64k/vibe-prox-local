@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
-from PySide6.QtCore import QPoint
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
     QApplication,
@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QSplitter,
 )
 
 import prox_local
@@ -27,6 +28,7 @@ from prox_local_core.upscaler.image_engine import (
     Engine,
     UPSCALE_ENGINE_METADATA_KEY,
 )
+from prox_local_core.splitters import RoundedSplitter
 
 
 class DesktopAppTests(unittest.TestCase):
@@ -368,13 +370,49 @@ class DesktopAppTests(unittest.TestCase):
 
     def test_branding_and_console_stay_visible_and_collect_tab_messages(self):
         root_layout = self.window.centralWidget().layout()
+        brand_mark = self.window.brand_header.findChild(QLabel, "BrandMark")
         self.assertLess(
             root_layout.indexOf(self.window.brand_header),
-            root_layout.indexOf(self.window.workflow_tabs),
+            root_layout.indexOf(self.window.main_splitter),
         )
         self.assertLess(
-            root_layout.indexOf(self.window.workflow_tabs),
-            root_layout.indexOf(self.window.console_panel),
+            self.window.workflow_tab_bar.width(),
+            self.window.brand_header.width(),
+        )
+        self.assertIs(self.window.workflow_tab_bar.parentWidget(), self.window.brand_header)
+        self.assertEqual(self.window.workflow_tab_bar.count(), self.window.workflow_tabs.count())
+        self.assertTrue(self.window.workflow_tab_bar.expanding())
+        self.assertFalse(self.window.workflow_tab_bar.usesScrollButtons())
+        self.assertEqual(
+            self.window.workflow_tab_bar.elideMode(),
+            Qt.TextElideMode.ElideRight,
+        )
+        self.assertGreater(
+            self.window.workflow_tab_bar.geometry().left(),
+            brand_mark.geometry().right(),
+        )
+        self.assertLessEqual(
+            abs(
+                self.window.workflow_tab_bar.geometry().center().y()
+                - brand_mark.geometry().center().y()
+            ),
+            1,
+        )
+        self.assertFalse(self.window.workflow_tabs.tabBar().isVisible())
+        self.assertIs(self.window.main_splitter.widget(0), self.window.workflow_tabs)
+        self.assertIs(self.window.main_splitter.widget(1), self.window.console_panel)
+        self.assertEqual(self.window.main_splitter.orientation(), Qt.Orientation.Vertical)
+        horizontal_splitters = [
+            splitter
+            for splitter in self.window.findChildren(QSplitter)
+            if splitter.orientation() == Qt.Orientation.Horizontal
+        ]
+        self.assertEqual(len(horizontal_splitters), 4)
+        self.assertTrue(
+            all(
+                isinstance(splitter, RoundedSplitter)
+                for splitter in self.window.findChildren(QSplitter)
+            )
         )
         self.assertIsInstance(self.window.console_log, QPlainTextEdit)
         self.assertTrue(self.window.console_log.isReadOnly())
@@ -403,8 +441,68 @@ class DesktopAppTests(unittest.TestCase):
 
         for index in range(self.window.workflow_tabs.count()):
             self.window.workflow_tabs.setCurrentIndex(index)
-            self.assertIs(self.window.brand_header.parentWidget(), self.window.centralWidget())
-            self.assertIs(self.window.console_panel.parentWidget(), self.window.centralWidget())
+            self.assertIs(self.window.workflow_tab_bar.parentWidget(), self.window.brand_header)
+            self.assertIs(self.window.main_splitter.widget(1), self.window.console_panel)
+
+    def test_workflow_control_panels_are_on_the_right(self):
+        self.assertEqual(
+            self.window.library_splitter.widget(1).widget().objectName(), "Sidebar"
+        )
+        upscaler_panel = self.window.upscaler_splitter.widget(1)
+        self.assertEqual(upscaler_panel.objectName(), "Sidebar")
+        for control in (
+            self.window.upscale_engine,
+            self.window.install_ai_button,
+            self.window.ai_install_status,
+            self.window.upscale_overall_progress,
+            self.window.upscale_clear_button,
+            self.window.upscale_cancel_button,
+            self.window.upscale_start_button,
+        ):
+            self.assertIs(control.parentWidget(), upscaler_panel)
+        self.assertEqual(
+            self.window.arranger_splitter.widget(0).objectName(), "PreviewPanel"
+        )
+        self.assertEqual(
+            self.window.arranger_splitter.widget(1).objectName(), "Sidebar"
+        )
+        self.assertEqual(
+            self.window.exporter_splitter.widget(1).widget().objectName(), "Sidebar"
+        )
+
+    def test_window_and_splitter_sizes_restore_from_ui_settings(self):
+        self.window.resize(1040, 740)
+        self.window.main_splitter.setSizes([520, 140])
+        self.window.library_splitter.setSizes([650, 330])
+        self.window.upscaler_splitter.setSizes([680, 300])
+        self.window.arranger_splitter.setSizes([680, 330])
+        self.window.exporter_splitter.setSizes([680, 330])
+        self.qt_app.processEvents()
+        self.window._save_ui_state()
+
+        restored = ProxLocalApp()
+        try:
+            restored.show()
+            self.qt_app.processEvents()
+            self.assertEqual(restored.size(), self.window.size())
+            for name in (
+                "main_splitter",
+                "library_splitter",
+                "upscaler_splitter",
+                "arranger_splitter",
+                "exporter_splitter",
+            ):
+                self.assertEqual(
+                    getattr(restored, name).sizes(),
+                    getattr(self.window, name).sizes(),
+                    name,
+                )
+        finally:
+            with patch(
+                "prox_local_core.projects.QMessageBox.question",
+                return_value=QMessageBox.StandardButton.Discard,
+            ):
+                restored.close()
 
     def test_selection_highlights_are_transparent(self):
         palette = self.window.palette()

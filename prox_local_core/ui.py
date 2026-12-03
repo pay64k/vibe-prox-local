@@ -1,7 +1,9 @@
 import math
+import os
 from datetime import datetime
+from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QSettings, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -18,6 +20,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QTabBar,
     QTabWidget,
     QTextEdit,
     QVBoxLayout,
@@ -26,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from .config import APP_VERSION, CARD_PRESETS, PAPER_SIZES, layout_for
 from .preview import PreviewCanvas
+from .splitters import RoundedSplitter
 
 
 class StatusLabel(QLabel):
@@ -40,6 +44,71 @@ class StatusLabel(QLabel):
 
 
 class UIMixin:
+    def _layout_settings(self):
+        if getattr(self, "_ui_state_unavailable", False):
+            return None
+        settings = getattr(self, "_ui_state_settings", None)
+        if settings is not None:
+            return settings
+
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        base = Path(local_app_data) if local_app_data else Path.home() / "AppData" / "Local"
+        settings_path = base / "ProxLocal" / "ui-state.ini"
+        try:
+            settings_path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            self._ui_state_unavailable = True
+            self.log_console_message(
+                "Application", "Could not access saved window layout: {}".format(error)
+            )
+            return None
+
+        settings = QSettings(str(settings_path), QSettings.Format.IniFormat)
+        self._ui_state_settings = settings
+        return settings
+
+    def _window_splitters(self):
+        return (
+            ("main", self.main_splitter),
+            ("library", self.library_splitter),
+            ("upscaler", self.upscaler_splitter),
+            ("arranger", self.arranger_splitter),
+            ("exporter", self.exporter_splitter),
+        )
+
+    def _restore_ui_state(self):
+        settings = self._layout_settings()
+        if settings is None:
+            return
+        settings.sync()
+        if settings.status() != QSettings.Status.NoError:
+            self.log_console_message("Application", "Could not read saved window layout.")
+            return
+
+        geometry = settings.value("window/geometry")
+        if geometry is not None and not self.restoreGeometry(geometry):
+            self.log_console_message(
+                "Application", "Saved window geometry was invalid; using the default size."
+            )
+        for name, splitter in self._window_splitters():
+            state = settings.value("splitters/{}".format(name))
+            if state is not None and not splitter.restoreState(state):
+                self.log_console_message(
+                    "Application",
+                    "Saved {} panel sizes were invalid; using the default layout.".format(name),
+                )
+
+    def _save_ui_state(self):
+        settings = self._layout_settings()
+        if settings is None:
+            return
+        settings.setValue("window/geometry", self.saveGeometry())
+        for name, splitter in self._window_splitters():
+            settings.setValue("splitters/{}".format(name), splitter.saveState())
+        settings.sync()
+        if settings.status() != QSettings.Status.NoError:
+            self.log_console_message("Application", "Could not save window layout.")
+
     def _build_ui(self):
         self.vars = {}
         self.setObjectName("MainWindow")
@@ -56,22 +125,38 @@ class UIMixin:
         self.workflow_tabs.addTab(self._build_upscaler_page(), "Upscaler")
         self.workflow_tabs.addTab(self._build_arranger_page(), "Arranger")
         self.workflow_tabs.addTab(self._build_exporter_page(), "Exporter")
-        root_layout.addWidget(self.workflow_tabs, 1)
-        root_layout.addWidget(console_panel)
+        self.workflow_tabs.tabBar().hide()
+        for index in range(self.workflow_tabs.count()):
+            self.workflow_tab_bar.addTab(self.workflow_tabs.tabText(index))
+        self.workflow_tab_bar.currentChanged.connect(self.workflow_tabs.setCurrentIndex)
+        self.workflow_tabs.currentChanged.connect(self.workflow_tab_bar.setCurrentIndex)
+        self.main_splitter = RoundedSplitter(Qt.Orientation.Vertical)
+        self.main_splitter.setChildrenCollapsible(False)
+        self.main_splitter.addWidget(self.workflow_tabs)
+        self.main_splitter.addWidget(console_panel)
+        self.main_splitter.setStretchFactor(0, 1)
+        self.main_splitter.setStretchFactor(1, 0)
+        self.main_splitter.setSizes([680, 110])
+        root_layout.addWidget(self.main_splitter, 1)
 
     def _build_app_header(self, parent_layout):
         header = QFrame(objectName="AppHeader")
         self.brand_header = header
         layout = QHBoxLayout(header)
         layout.setContentsMargins(12, 5, 14, 5)
-        layout.setSpacing(10)
+        layout.setSpacing(12)
         layout.addWidget(QLabel("PX", objectName="BrandMark"))
         brand = QVBoxLayout()
         brand.setSpacing(1)
         brand.addWidget(QLabel("PROX LOCAL", objectName="Brand"))
         brand.addWidget(QLabel("v{}".format(APP_VERSION), objectName="Eyebrow"))
         layout.addLayout(brand)
-        layout.addStretch(1)
+        layout.addSpacing(12)
+        self.workflow_tab_bar = QTabBar(header)
+        self.workflow_tab_bar.setExpanding(True)
+        self.workflow_tab_bar.setUsesScrollButtons(False)
+        self.workflow_tab_bar.setElideMode(Qt.TextElideMode.ElideRight)
+        layout.addWidget(self.workflow_tab_bar, 1)
         parent_layout.addWidget(header)
 
     def _build_console_panel(self):
@@ -84,7 +169,7 @@ class UIMixin:
         self.console_log = QPlainTextEdit()
         self.console_log.setObjectName("ConsoleLog")
         self.console_log.setReadOnly(True)
-        self.console_log.setFixedHeight(76)
+        self.console_log.setMinimumHeight(42)
         self.console_log.document().setMaximumBlockCount(200)
         layout.addWidget(self.console_log)
         return panel
@@ -113,15 +198,13 @@ class UIMixin:
         page = QWidget()
         page_layout = QVBoxLayout(page)
         page_layout.setContentsMargins(0, 0, 0, 0)
-        workspace = QFrame(page)
-        workspace_layout = QHBoxLayout(workspace)
-        workspace_layout.setContentsMargins(0, 0, 0, 0)
-        workspace_layout.setSpacing(12)
+        workspace = RoundedSplitter(Qt.Orientation.Horizontal, page)
+        workspace.setChildrenCollapsible(False)
+        self.arranger_splitter = workspace
         page_layout.addWidget(workspace, 1)
 
         sidebar = QFrame(objectName="Sidebar")
         sidebar.setMinimumWidth(330)
-        sidebar.setMaximumWidth(440)
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.setContentsMargins(14, 14, 14, 14)
         brand_row = QHBoxLayout()
@@ -200,7 +283,6 @@ class UIMixin:
         actions_tab = self._actions_tab()
         self.notebook.addTab(actions_tab, "Actions")
         sidebar_layout.addWidget(self.notebook, 1)
-        workspace_layout.addWidget(sidebar)
 
         preview_panel = QFrame(objectName="PreviewPanel")
         preview_layout = QVBoxLayout(preview_panel)
@@ -217,7 +299,11 @@ class UIMixin:
         preview_layout.addLayout(preview_header)
         self.canvas = PreviewCanvas(self, preview_panel)
         preview_layout.addWidget(self.canvas, 1)
-        workspace_layout.addWidget(preview_panel, 1)
+        workspace.addWidget(preview_panel)
+        workspace.addWidget(sidebar)
+        workspace.setStretchFactor(0, 1)
+        workspace.setStretchFactor(1, 0)
+        workspace.setSizes([900, 390])
         return page
 
     def _settings_tab(self):

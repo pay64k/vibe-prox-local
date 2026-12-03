@@ -86,7 +86,7 @@ class ThemeMixin:
             }}
             QTabBar::tab {{
                 color: {muted}; background: {soft}; border: 0;
-                padding: 9px 15px; margin: 0 2px 0 0;
+                padding: 8px 9px; margin: 0 1px 0 0;
                 border-top-left-radius: 7px; border-top-right-radius: 7px;
             }}
             QTabBar::tab:selected {{
@@ -143,7 +143,9 @@ class ThemeMixin:
                 background: {accent}; border: 0; width: 14px; margin: -5px 0;
                 border-radius: 7px;
             }}
-            QSplitter::handle {{ background: {line}; width: 5px; }}
+            QSplitter::handle {{ background: transparent; }}
+            QSplitter::handle:horizontal {{ width: 14px; }}
+            QSplitter::handle:vertical {{ height: 14px; }}
             QMenu {{
                 color: {text}; background: {panel}; border: 1px solid {line};
                 padding: 5px; border-radius: 7px;

@@ -66,6 +66,7 @@ class ProxLocalApp(
         self._build_ui()
         self._building = False
         self.apply_theme()
+        self._restore_ui_state()
         self.redraw()
         self._saved_project_data = copy.deepcopy(self.project_data())
         self._install_shortcuts()
@@ -126,6 +127,7 @@ class ProxLocalApp(
         if not self.confirm_discard_or_save("exit Prox Local"):
             event.ignore()
             return
+        self._save_ui_state()
         self._upscale_cancel.set()
         self._stop_library_workflow()
         self._stop_preview_worker()

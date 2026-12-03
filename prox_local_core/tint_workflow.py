@@ -15,12 +15,12 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSlider,
-    QSplitter,
     QVBoxLayout,
     QWidget,
 )
 
 from .preview import PreviewCanvas
+from .splitters import RoundedSplitter
 from .tinting import DEFAULT_PRESET, DEFAULT_PRESET_NAME
 
 
@@ -99,7 +99,9 @@ class TintWorkflowMixin:
             )
         )
 
-        workspace = QSplitter(Qt.Orientation.Horizontal)
+        workspace = RoundedSplitter(Qt.Orientation.Horizontal, page)
+        workspace.setChildrenCollapsible(False)
+        self.exporter_splitter = workspace
         preview_panel = QFrame(objectName="PreviewPanel")
         preview_layout = QVBoxLayout(preview_panel)
         preview_layout.setContentsMargins(15, 14, 15, 12)
@@ -122,7 +124,7 @@ class TintWorkflowMixin:
         controls_scroll = QScrollArea()
         controls_scroll.setWidgetResizable(True)
         controls_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        controls = QWidget()
+        controls = QFrame(objectName="Sidebar")
         controls_layout = QVBoxLayout(controls)
         controls_layout.setContentsMargins(8, 8, 8, 8)
         controls_layout.setSpacing(12)

@@ -12,9 +12,10 @@ Prox Local is a PySide6 desktop application for arranging local card images into
 - Save and reopen projects, or export print-ready PDFs.
 - PDF export suggests the saved project filename as the PDF basename. Unsaved projects suggest `unsaved-project.pdf`.
 - Use the main **Library**, **Upscaler**, **Arranger**, and **Exporter** tabs to move images through the print workflow.
-- Prox Local branding stays in the app header across all tabs. The always-visible console at the bottom records timestamped status messages from each workflow.
+- A full-width top row keeps Prox Local branding at the left and workflow tabs beside it. The Library, Upscaler, Arranger, and Exporter keep their details or controls on the right; drag rounded handles to resize panels and the bottom console. Window size and panel sizing are restored on the next launch.
 - Import local images or paste a Limitless-format decklist into the Library. Browse larger thumbnails in a grid; select a card to see its image, dimensions, category, upscale state/model, and file paths. Open originals or upscaled files in the system image viewer.
 - Queue library images for traditional 4× filters or local CPU Real-ESRGAN upscaling. The queue shows overall progress, per-image progress, and elapsed time.
+- Work through the Upscaler queue on the left with its engine, install, progress, and queue controls on the right. The Arranger keeps its print preview left and card/page/project controls right; the Exporter keeps its preview left and tint/export controls right.
 - Send library images to the Arranger. It uses an available upscale and otherwise uses the original, with a warning before export; missing upscales can be queued from the Arranger.
 - Review the print-sheet preview in either Arranger or Exporter, scrolling over it to change sheets. The Exporter preview shows the selected CMYK tint and optional values footer as they will appear on the exported PDF. Tint is off by default; saved presets are supported.
 
