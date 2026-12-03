@@ -11,6 +11,12 @@ Prox Local is a PySide6 desktop application for arranging local card images into
 - Adjust card and paper sizes, spacing, bleed, cut lines, and other print settings.
 - Save and reopen projects, or export print-ready PDFs.
 - PDF export suggests the saved project filename as the PDF basename. Unsaved projects suggest `unsaved-project.pdf`.
+- Use the main **Library**, **Upscaler**, **Arranger**, and **Exporter** tabs to move images through the print workflow.
+- Prox Local branding stays in the app header across all tabs. The always-visible console at the bottom records timestamped status messages from each workflow.
+- Import local images or paste a Limitless-format decklist into the Library. Browse larger thumbnails in a grid; select a card to see its image, dimensions, category, upscale state/model, and file paths. Open originals or upscaled files in the system image viewer.
+- Queue library images for traditional 4× filters or local CPU Real-ESRGAN upscaling. The queue shows overall progress, per-image progress, and elapsed time.
+- Send library images to the Arranger. It uses an available upscale and otherwise uses the original, with a warning before export; missing upscales can be queued from the Arranger.
+- Review the print-sheet preview in either Arranger or Exporter, scrolling over it to change sheets. The Exporter preview shows the selected CMYK tint and optional values footer as they will appear on the exported PDF. Tint is off by default; saved presets are supported.
 
 ![Prox Local main app showing the card library and print preview](./screenshots/main-app.png)
 
@@ -47,6 +53,8 @@ Or, with Just installed, run `just test`.
 - `prox_local_core/config.py` and `rendering.py` contain card settings, layout calculations, and image/PDF rendering.
 - `prox_local_core/ui.py`, `theme.py`, and `preview.py` contain the window widgets, dark styling, and preview interactions.
 - `prox_local_core/library.py`, `projects.py`, and `exporting.py` contain card management, project persistence, and PDF export.
+- `prox_local_core/library_workflow.py`, `upscaler_workflow.py`, `tint_workflow.py`, and `tinting.py` implement the integrated workflow tabs.
+- `prox_local_core/upscaler/` contains the migrated library, decklist, Limitless-import, image-engine, and CPU AI modules.
 - `prox_local_core/app.py` composes those responsibilities into the application class.
 
 ## Included features
@@ -54,8 +62,11 @@ Or, with Just installed, run `just test`.
 - Import images individually or from a folder, or drag image files/folders from Windows Explorer into the app; arrange cards by dragging them on the preview.
 - Clear all cards in one confirmed action; this change can be undone.
 - Set standard/custom card dimensions, paper size, orientation, margins, card gap, and individual row/column offsets in millimeters.
-- Automatically paginate and export at a selectable DPI with page-level progress feedback; preview sheets are cached and prefetched in the background for responsive browsing. Scroll over the preview to change sheets; the Export PDF button is below it.
+- Automatically paginate and export at a selectable DPI with page-level progress feedback; preview sheets are cached and prefetched in the background for responsive browsing. Scroll over the preview to change sheets; start PDF export in the Exporter tab.
 - Export warns about image resolution only when an image is more than 10% below the pixel dimensions required at the selected DPI.
+- The integrated image library copies local originals, fetches Limitless card art, records upscale engine metadata, and sends selected files to the Upscaler or Arranger.
+- Traditional upscaling filters and optional local CPU Real-ESRGAN models create 4× PNGs. The model runtime and weights are installed on request and run offline after setup.
+- Export can apply a CMYK overlay and optional printed tint values. Tint is off by default; existing tint presets are read from the earlier PDF CMYK Tint app and migrated into Prox Local settings.
 - Enable **Debug mode** in Finish → Print Options to add technical dimension marks to exported PDFs, including card trim and overall sizes, bleed, gaps, and total layout size; previews are unchanged.
 - Save and reopen project files (`.proxlocal.json`).
 - The card library shows each card's quantity. Right-click a card in the preview to set 1–4 copies or choose a custom amount from 5–60. Duplicate or remove cards, reorder them in the preview, and use undo/redo shortcuts.
@@ -65,9 +76,10 @@ Or, with Just installed, run `just test`.
 
 New projects default to 0 mm margins, 0 mm card gap, 0 mm row/column offsets, 1 mm bleed, 1200 DPI, and 10 px cut lines. Export supports 72–1200 DPI; outside-only cut lines extend to the paper edges. Cut-line width is adjustable from 1–20 px.
 
-Projects reference the original image files by path; keep those files available when reopening a project.
+Projects reference the original image files by path; keep those files available when reopening a project. The card-library root defaults to `%LOCALAPPDATA%\\ProxLocal\\Card Library`; a previous CardSharp library location is reused when configured. Project cards use an upscaled image when its saved path is available and otherwise fall back to the original.
 
 For maintained architecture and behavior details, see [PROJECT_GUIDE.md](PROJECT_GUIDE.md).
+Real-ESRGAN and PDF rendering notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Shortcuts
 

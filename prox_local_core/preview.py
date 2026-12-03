@@ -10,13 +10,15 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QWidget
 
 from .config import Card, MM_PER_INCH, PREVIEW_DPI, layout_for
-from .rendering import render_page
+from .rendering import card_image_path, render_page
+from .tinting import tint_preview_image
 
 
 class PreviewCanvas(QWidget):
-    def __init__(self, app, parent=None):
+    def __init__(self, app, parent=None, interactive=True):
         super().__init__(parent)
         self.app = app
+        self.interactive = interactive
         self.setMinimumSize(320, 280)
         self.setMouseTracking(True)
         self._pixmap = QPixmap()
@@ -42,21 +44,23 @@ class PreviewCanvas(QWidget):
         self._show_empty_hint = item_count == 0
         x = (self.width() - self._pixmap.width()) // 2
         y = (self.height() - self._pixmap.height()) // 2
-        self.app._preview_geometry = (
-            x,
-            y,
-            self._pixmap.width(),
-            self._pixmap.height(),
-            layout,
-            item_count,
-        )
+        if self.interactive:
+            self.app._preview_geometry = (
+                x,
+                y,
+                self._pixmap.width(),
+                self._pixmap.height(),
+                layout,
+                item_count,
+            )
         self.update()
 
     def set_message(self, message):
         self._pixmap = QPixmap()
         self._message = message
         self._show_empty_hint = False
-        self.app._preview_geometry = None
+        if self.interactive:
+            self.app._preview_geometry = None
         self.update()
 
     def paintEvent(self, _event):
@@ -83,6 +87,9 @@ class PreviewCanvas(QWidget):
         self.app.schedule_redraw()
 
     def mousePressEvent(self, event):
+        if not self.interactive:
+            super().mousePressEvent(event)
+            return
         point = event.position().toPoint()
         if event.button() == Qt.MouseButton.LeftButton:
             self.app.drag_start(point.x(), point.y())
@@ -94,6 +101,9 @@ class PreviewCanvas(QWidget):
             super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event):
+        if not self.interactive:
+            super().mouseReleaseEvent(event)
+            return
         if event.button() == Qt.MouseButton.LeftButton:
             point = event.position().toPoint()
             self.app.drag_end(point.x(), point.y())
@@ -119,7 +129,9 @@ class PreviewMixin:
         except OSError:
             return absolute_path, None, None
 
-    def _preview_page_key(self, settings, layout, items, page_index, preview_size):
+    def _preview_page_key(
+        self, settings, layout, items, page_index, preview_size, tint_settings=None
+    ):
         page_items = items[page_index * layout["capacity"] : (page_index + 1) * layout["capacity"]]
         return (
             tuple(sorted((key, tuple(value) if isinstance(value, list) else value) for key, value in settings.items())),
@@ -127,19 +139,47 @@ class PreviewMixin:
             page_index,
             len(items),
             preview_size,
+            tuple(sorted(tint_settings.items())) if tint_settings else None,
             tuple(
-                (self._preview_file_key(card.path), copy_number)
+                (
+                    self._preview_file_key(card.path),
+                    self._preview_file_key(card_image_path(card)),
+                    copy_number,
+                )
                 for card, copy_number in page_items
             ),
         )
 
-    def _queue_preview_page(self, settings, layout, items, page_index, preview_size, preview_dpi, priority):
-        page_key = self._preview_page_key(settings, layout, items, page_index, preview_size)
+    def _queue_preview_page(
+        self,
+        settings,
+        layout,
+        items,
+        page_index,
+        preview_size,
+        preview_dpi,
+        priority,
+        tint_settings=None,
+    ):
+        page_key = self._preview_page_key(
+            settings, layout, items, page_index, preview_size, tint_settings
+        )
         if page_key in self._preview_page_cache or page_key in self._preview_pending:
             return page_key
         page_items = items[page_index * layout["capacity"] : (page_index + 1) * layout["capacity"]]
-        snapshot_items = [(Card(card.path, card.count), copy_number) for card, copy_number in page_items]
-        job = (page_key, dict(settings), dict(layout), snapshot_items, preview_dpi, preview_size)
+        snapshot_items = [
+            (Card(card.path, card.count, card.upscaled_path), copy_number)
+            for card, copy_number in page_items
+        ]
+        job = (
+            page_key,
+            dict(settings),
+            dict(layout),
+            snapshot_items,
+            preview_dpi,
+            preview_size,
+            dict(tint_settings) if tint_settings else None,
+        )
         with self._preview_job_lock:
             if self._preview_stop_event.is_set():
                 return page_key
@@ -164,7 +204,15 @@ class PreviewMixin:
                     if worker in self._preview_worker_threads:
                         self._preview_worker_threads.remove(worker)
                     return
-            page_key, settings, layout, page_items, preview_dpi, preview_size = job
+            (
+                page_key,
+                settings,
+                layout,
+                page_items,
+                preview_dpi,
+                preview_size,
+                tint_settings,
+            ) = job
             try:
                 preview = render_page(
                     settings,
@@ -174,6 +222,17 @@ class PreviewMixin:
                     is_preview=True,
                     image_cache=OrderedDict(),
                 )
+                if tint_settings:
+                    preview = tint_preview_image(
+                        preview,
+                        tint_settings["cyan"],
+                        tint_settings["magenta"],
+                        tint_settings["yellow"],
+                        tint_settings["black"],
+                        tint_settings["opacity"],
+                        preview_dpi,
+                        tint_settings["print_values"],
+                    )
                 preview.thumbnail(preview_size, Image.Resampling.LANCZOS)
             except Exception as error:
                 self._preview_result_queue.put((page_key, None, error))
@@ -190,23 +249,31 @@ class PreviewMixin:
             self._preview_poll_timer.start(25)
 
     def _poll_preview_results(self):
+        redraw_current = False
         while True:
             try:
                 page_key, preview, error = self._preview_result_queue.get_nowait()
             except queue.Empty:
                 break
             self._preview_pending.discard(page_key)
+            current_canvases = [
+                (name, canvas)
+                for name, canvas in self._preview_canvases()
+                if self._preview_current_keys.get(name) == page_key
+            ]
             if error is not None:
-                self.status.setText("Preview rendering failed: {}".format(error))
-                if page_key == self._preview_current_key:
-                    self.canvas.set_message("PREVIEW COULD NOT BE RENDERED")
+                if any(name == "arranger" for name, _canvas in current_canvases):
+                    self.status.setText("Preview rendering failed: {}".format(error))
+                for _name, canvas in current_canvases:
+                    canvas.set_message("PREVIEW COULD NOT BE RENDERED")
             else:
                 self._preview_page_cache[page_key] = preview
                 self._preview_page_cache.move_to_end(page_key)
                 while len(self._preview_page_cache) > 8:
                     self._preview_page_cache.popitem(last=False)
-                if page_key == self._preview_current_key:
-                    self.redraw()
+                redraw_current = redraw_current or bool(current_canvases)
+        if redraw_current:
+            self.redraw()
         if not self._preview_pending and self._preview_poll_timer:
             self._preview_poll_timer.stop()
 
@@ -246,48 +313,102 @@ class PreviewMixin:
             layout = layout_for(settings, len(items))
         except (ValueError, TypeError) as error:
             self.status.setText(str(error))
-            self.canvas.set_message("CHECK THE LAYOUT VALUES")
+            for _name, canvas in self._preview_canvases():
+                canvas.set_message("CHECK THE LAYOUT VALUES")
             return
         self.page_index = min(self.page_index, layout["pages"] - 1)
         page_items = items[
             self.page_index * layout["capacity"] : (self.page_index + 1) * layout["capacity"]
         ]
-        self.page_info.setText("PAGE {} / {}".format(self.page_index + 1, layout["pages"]))
-        self.layout_summary.setText(
-            "{} card{}".format(len(items), "" if len(items) == 1 else "s")
-        )
-        canvas_width = max(200, self.canvas.width())
-        canvas_height = max(200, self.canvas.height())
-        preview_size = (max(1, canvas_width - 48), max(1, canvas_height - 40))
-        scale = min(preview_size[0] / layout["page_width"], preview_size[1] / layout["page_height"])
-        preview_dpi = min(PREVIEW_DPI, scale * MM_PER_INCH)
-        page_cache_key = self._preview_page_key(settings, layout, items, self.page_index, preview_size)
-        self._preview_current_key = page_cache_key
-        preview = self._preview_page_cache.get(page_cache_key)
-        if preview is None:
-            if self.page_index == 0:
-                self._prefetch_next_pages(settings, layout, items, self.page_index, preview_size, preview_dpi)
-                preview = render_page(
+        page_label = "PAGE {} / {}".format(self.page_index + 1, layout["pages"])
+        count_label = "{} card{}".format(len(items), "" if len(items) == 1 else "s")
+        for name, canvas in self._preview_canvases():
+            tint_settings = (
+                self.read_tint_settings()
+                if name == "exporter" and self.tint_enable_checkbox.isChecked()
+                else None
+            )
+            page_info = self.page_info if name == "arranger" else self.export_page_info
+            summary = self.layout_summary if name == "arranger" else self.export_layout_summary
+            page_info.setText(page_label)
+            summary.setText(count_label)
+            canvas_width = max(200, canvas.width())
+            canvas_height = max(200, canvas.height())
+            preview_size = (max(1, canvas_width - 48), max(1, canvas_height - 40))
+            scale = min(
+                preview_size[0] / layout["page_width"],
+                preview_size[1] / layout["page_height"],
+            )
+            preview_dpi = min(PREVIEW_DPI, scale * MM_PER_INCH)
+            page_cache_key = self._preview_page_key(
+                settings,
+                layout,
+                items,
+                self.page_index,
+                preview_size,
+                tint_settings,
+            )
+            self._preview_current_keys[name] = page_cache_key
+            if name == "arranger":
+                self._preview_current_key = page_cache_key
+            preview = self._preview_page_cache.get(page_cache_key)
+            if preview is None:
+                if self.page_index == 0:
+                    preview = render_page(
+                        settings,
+                        layout,
+                        page_items,
+                        dpi=preview_dpi,
+                        is_preview=True,
+                        image_cache=self._preview_cache,
+                    )
+                    if tint_settings:
+                        preview = tint_preview_image(
+                            preview,
+                            tint_settings["cyan"],
+                            tint_settings["magenta"],
+                            tint_settings["yellow"],
+                            tint_settings["black"],
+                            tint_settings["opacity"],
+                            preview_dpi,
+                            tint_settings["print_values"],
+                        )
+                    preview.thumbnail(preview_size, Image.Resampling.LANCZOS)
+                    self._preview_page_cache[page_cache_key] = preview
+                    while len(self._preview_page_cache) > 8:
+                        self._preview_page_cache.popitem(last=False)
+                else:
+                    self._queue_preview_page(
+                        settings,
+                        layout,
+                        items,
+                        self.page_index,
+                        preview_size,
+                        preview_dpi,
+                        priority=0,
+                        tint_settings=tint_settings,
+                    )
+                    canvas.set_message("PREPARING PREVIEW…")
+                    continue
+            else:
+                self._preview_page_cache.move_to_end(page_cache_key)
+            canvas.set_page(preview, layout, len(page_items))
+            if name == "arranger" and items:
+                self._prefetch_next_pages(
                     settings,
                     layout,
-                    page_items,
-                    dpi=preview_dpi,
-                    is_preview=True,
-                    image_cache=self._preview_cache,
+                    items,
+                    self.page_index,
+                    preview_size,
+                    preview_dpi,
                 )
-                preview.thumbnail(preview_size, Image.Resampling.LANCZOS)
-                self._preview_page_cache[page_cache_key] = preview
-                while len(self._preview_page_cache) > 8:
-                    self._preview_page_cache.popitem(last=False)
-            else:
-                self._queue_preview_page(settings, layout, items, self.page_index, preview_size, preview_dpi, priority=0)
-                self.canvas.set_message("PREPARING PREVIEW…")
-                return
-        else:
-            self._preview_page_cache.move_to_end(page_cache_key)
-        self.canvas.set_page(preview, layout, len(page_items))
-        if items:
-            self._prefetch_next_pages(settings, layout, items, self.page_index, preview_size, preview_dpi)
+
+    def _preview_canvases(self):
+        canvases = [("arranger", self.canvas)]
+        export_canvas = getattr(self, "export_canvas", None)
+        if export_canvas is not None:
+            canvases.append(("exporter", export_canvas))
+        return canvases
 
     def _item_index_at(self, x, y):
         geometry = getattr(self, "_preview_geometry", None)

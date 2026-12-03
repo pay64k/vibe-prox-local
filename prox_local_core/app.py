@@ -12,13 +12,27 @@ from PySide6.QtWidgets import QMainWindow
 from .config import APP_NAME, APP_VERSION, DEFAULTS, Card
 from .exporting import ExportMixin
 from .library import CardLibraryMixin
+from .library_workflow import LibraryWorkflowMixin
 from .preview import PreviewMixin
 from .projects import ProjectMixin
 from .theme import ThemeMixin
+from .tint_workflow import TintWorkflowMixin
 from .ui import UIMixin
+from .upscaler_workflow import UpscalerWorkflowMixin
 
 
-class ProxLocalApp(QMainWindow, UIMixin, ThemeMixin, CardLibraryMixin, ProjectMixin, PreviewMixin, ExportMixin):
+class ProxLocalApp(
+    QMainWindow,
+    LibraryWorkflowMixin,
+    UpscalerWorkflowMixin,
+    TintWorkflowMixin,
+    UIMixin,
+    ThemeMixin,
+    CardLibraryMixin,
+    ProjectMixin,
+    PreviewMixin,
+    ExportMixin,
+):
     def __init__(self):
         super().__init__()
         self.root = self
@@ -42,8 +56,12 @@ class ProxLocalApp(QMainWindow, UIMixin, ThemeMixin, CardLibraryMixin, ProjectMi
         self._preview_poll_timer = None
         self._preview_job_sequence = 0
         self._preview_current_key = None
+        self._preview_current_keys = {}
         self._image_size_cache = OrderedDict()
         self._redraw_timer = None
+        self._initialize_library_workflow()
+        self._initialize_upscaler_workflow()
+        self._initialize_tint_workflow()
         self._building = True
         self._build_ui()
         self._building = False
@@ -108,5 +126,7 @@ class ProxLocalApp(QMainWindow, UIMixin, ThemeMixin, CardLibraryMixin, ProjectMi
         if not self.confirm_discard_or_save("exit Prox Local"):
             event.ignore()
             return
+        self._upscale_cancel.set()
+        self._stop_library_workflow()
         self._stop_preview_worker()
         event.accept()

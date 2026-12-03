@@ -53,6 +53,7 @@ DEFAULTS = {
 class Card:
     path: str
     count: int = 1
+    upscaled_path: str | None = None
 
 
 def page_dimensions(settings):

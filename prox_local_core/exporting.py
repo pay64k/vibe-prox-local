@@ -1,5 +1,6 @@
 import os
 import queue
+import tempfile
 import threading
 
 from PIL import Image
@@ -8,6 +9,8 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog
 
 from .config import MM_PER_INCH, layout_for
 from .rendering import render_page
+from .rendering import card_image_path
+from .tinting import apply_tint_to_pdf
 
 
 class ExportMixin:
@@ -45,7 +48,7 @@ class ExportMixin:
         minimum_resolution_ratio = 0.9
         for card in self.cards:
             try:
-                with Image.open(card.path) as image:
+                with Image.open(card_image_path(card)) as image:
                     width, height = image.size
                 if (
                     width < required_w * minimum_resolution_ratio
@@ -64,22 +67,42 @@ class ExportMixin:
                 warnings.append("{} (file unavailable)".format(os.path.basename(card.path)))
         return warnings
 
+    def unupscaled_image_warnings(self):
+        return [
+            os.path.basename(card.path)
+            for card in self.cards
+            if not card.upscaled_path or not os.path.isfile(card.upscaled_path)
+        ]
+
     def export_pdf(self):
         if not self.cards:
             QMessageBox.information(self, "No cards", "Import at least one card image before exporting.")
             return
         try:
             settings = self.read_settings()
+            tint_settings = self.read_tint_settings()
         except (ValueError, TypeError) as error:
             QMessageBox.critical(self, "Invalid layout", str(error))
             return
         warnings = self.image_warnings()
-        if warnings and QMessageBox.question(
+        unupscaled = self.unupscaled_image_warnings()
+        warning_parts = []
+        if unupscaled:
+            warning_parts.append(
+                "These images have no upscaled copy and will use their originals:\n"
+                + "\n".join(unupscaled[:8])
+                + ("\n…and {} more.".format(len(unupscaled) - 8) if len(unupscaled) > 8 else "")
+            )
+        if warnings:
+            warning_parts.append(
+                "Some images may print soft at {} DPI:\n{}".format(
+                    settings["dpi"], "\n".join(warnings[:8])
+                )
+            )
+        if warning_parts and QMessageBox.question(
             self,
-            "Low-resolution images",
-            "Some images may print soft at {} DPI:\n\n{}\n\nExport anyway?".format(
-                settings["dpi"], "\n".join(warnings[:8])
-            ),
+            "Image warnings",
+            "\n\n".join(warning_parts) + "\n\nExport anyway?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         ) != QMessageBox.StandardButton.Yes:
@@ -99,6 +122,16 @@ class ExportMixin:
             layout = layout_for(settings, len(items))
             total_pages = layout["pages"]
             progress_dialog = self._export_progress_dialog(total_pages)
+            raw_path = None
+            output_path = path
+            if tint_settings["enabled"]:
+                descriptor, raw_path = tempfile.mkstemp(
+                    prefix="proxlocal-untinted-",
+                    suffix=".pdf",
+                    dir=os.path.dirname(os.path.abspath(path)),
+                )
+                os.close(descriptor)
+                output_path = raw_path
         except (OSError, ValueError) as error:
             QMessageBox.critical(self, "PDF export failed", str(error))
             return
@@ -132,15 +165,36 @@ class ExportMixin:
                 page_iterator = pages()
                 first_page = next(page_iterator)
                 first_page.save(
-                    path,
+                    output_path,
                     "PDF",
                     resolution=settings["dpi"],
                     save_all=True,
                     append_images=page_iterator,
                 )
+                if tint_settings["enabled"]:
+                    apply_tint_to_pdf(
+                        output_path,
+                        path,
+                        cyan=tint_settings["cyan"],
+                        magenta=tint_settings["magenta"],
+                        yellow=tint_settings["yellow"],
+                        black=tint_settings["black"],
+                        opacity=tint_settings["opacity"],
+                        print_values=tint_settings["print_values"],
+                    )
             except Exception as error:
+                if raw_path:
+                    try:
+                        os.unlink(raw_path)
+                    except FileNotFoundError:
+                        pass
                 export_events.put(("error", str(error)))
             else:
+                if raw_path:
+                    try:
+                        os.unlink(raw_path)
+                    except FileNotFoundError:
+                        pass
                 export_events.put(("done", os.path.basename(path)))
 
         def poll_export():
@@ -156,8 +210,10 @@ class ExportMixin:
             progress_dialog.close()
             if event == "done":
                 self.status.setText("PDF exported: {}".format(value))
+                self.export_status.setText("PDF exported: {}".format(value))
             else:
                 self.status.setText("PDF export failed")
+                self.export_status.setText("PDF export failed: {}".format(value))
                 QMessageBox.critical(self, "PDF export failed", value)
 
         progress_timer = QTimer(self)

@@ -1,6 +1,7 @@
 import math
+from datetime import datetime
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -14,6 +15,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMenu,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QTabWidget,
@@ -26,6 +28,17 @@ from .config import APP_VERSION, CARD_PRESETS, PAPER_SIZES, layout_for
 from .preview import PreviewCanvas
 
 
+class StatusLabel(QLabel):
+    messageChanged = Signal(str)
+
+    def setText(self, text):
+        text = str(text)
+        changed = text != self.text()
+        super().setText(text)
+        if changed:
+            self.messageChanged.emit(text)
+
+
 class UIMixin:
     def _build_ui(self):
         self.vars = {}
@@ -36,11 +49,75 @@ class UIMixin:
         root_layout.setSpacing(12)
         self.setCentralWidget(central)
 
-        workspace = QFrame()
+        self._build_app_header(root_layout)
+        console_panel = self._build_console_panel()
+        self.workflow_tabs = QTabWidget()
+        self.workflow_tabs.addTab(self._build_library_page(), "Library")
+        self.workflow_tabs.addTab(self._build_upscaler_page(), "Upscaler")
+        self.workflow_tabs.addTab(self._build_arranger_page(), "Arranger")
+        self.workflow_tabs.addTab(self._build_exporter_page(), "Exporter")
+        root_layout.addWidget(self.workflow_tabs, 1)
+        root_layout.addWidget(console_panel)
+
+    def _build_app_header(self, parent_layout):
+        header = QFrame(objectName="AppHeader")
+        self.brand_header = header
+        layout = QHBoxLayout(header)
+        layout.setContentsMargins(12, 5, 14, 5)
+        layout.setSpacing(10)
+        layout.addWidget(QLabel("PX", objectName="BrandMark"))
+        brand = QVBoxLayout()
+        brand.setSpacing(1)
+        brand.addWidget(QLabel("PROX LOCAL", objectName="Brand"))
+        brand.addWidget(QLabel("v{}".format(APP_VERSION), objectName="Eyebrow"))
+        layout.addLayout(brand)
+        layout.addStretch(1)
+        parent_layout.addWidget(header)
+
+    def _build_console_panel(self):
+        panel = QFrame(objectName="ConsolePanel")
+        self.console_panel = panel
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(10, 7, 10, 8)
+        layout.setSpacing(5)
+        layout.addWidget(QLabel("CONSOLE LOG", objectName="Eyebrow"))
+        self.console_log = QPlainTextEdit()
+        self.console_log.setObjectName("ConsoleLog")
+        self.console_log.setReadOnly(True)
+        self.console_log.setFixedHeight(76)
+        self.console_log.document().setMaximumBlockCount(200)
+        layout.addWidget(self.console_log)
+        return panel
+
+    def _status_label(self, text, tab_name):
+        label = StatusLabel(text)
+        label.setObjectName("Status")
+        label.messageChanged.connect(
+            lambda message, source=tab_name: self.log_console_message(source, message)
+        )
+        self.log_console_message(tab_name, text)
+        return label
+
+    def log_console_message(self, tab_name, message):
+        message = " ".join(str(message).split())
+        if not message:
+            return
+        timestamp = datetime.now().strftime("%H:%M:%S")
+        self.console_log.appendPlainText(
+            "{} [{}] {}".format(timestamp, tab_name, message)
+        )
+        scrollbar = self.console_log.verticalScrollBar()
+        scrollbar.setValue(scrollbar.maximum())
+
+    def _build_arranger_page(self):
+        page = QWidget()
+        page_layout = QVBoxLayout(page)
+        page_layout.setContentsMargins(0, 0, 0, 0)
+        workspace = QFrame(page)
         workspace_layout = QHBoxLayout(workspace)
         workspace_layout.setContentsMargins(0, 0, 0, 0)
         workspace_layout.setSpacing(12)
-        root_layout.addWidget(workspace, 1)
+        page_layout.addWidget(workspace, 1)
 
         sidebar = QFrame(objectName="Sidebar")
         sidebar.setMinimumWidth(330)
@@ -48,14 +125,7 @@ class UIMixin:
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.setContentsMargins(14, 14, 14, 14)
         brand_row = QHBoxLayout()
-        brand_row.setSpacing(10)
-        badge = QLabel("PX", objectName="BrandMark")
-        brand_row.addWidget(badge)
-        brand_text = QVBoxLayout()
-        brand_text.setSpacing(1)
-        brand_text.addWidget(QLabel("PROX LOCAL", objectName="Brand"))
-        brand_text.addWidget(QLabel("v{}".format(APP_VERSION), objectName="Eyebrow"))
-        brand_row.addLayout(brand_text)
+        brand_row.addWidget(QLabel("ARRANGER", objectName="Eyebrow"))
         brand_row.addStretch(1)
         self.library_summary = QLabel("0 designs")
         self.library_summary.setObjectName("Eyebrow")
@@ -117,6 +187,9 @@ class UIMixin:
         clear_button = QPushButton("Clear all cards")
         clear_button.clicked.connect(self.clear_all_cards)
         actions.addWidget(clear_button, 1, 0, 1, 2)
+        upscale_missing = QPushButton("Queue missing upscales")
+        upscale_missing.clicked.connect(self.queue_missing_arranger_upscales)
+        actions.addWidget(upscale_missing, 2, 0, 1, 2)
         cards_layout.addLayout(actions)
         self.notebook.addTab(cards_tab, "Cards")
 
@@ -144,14 +217,8 @@ class UIMixin:
         preview_layout.addLayout(preview_header)
         self.canvas = PreviewCanvas(self, preview_panel)
         preview_layout.addWidget(self.canvas, 1)
-        footer = QHBoxLayout()
-        footer.addStretch(1)
-        export_button = QPushButton("Export PDF")
-        export_button.setObjectName("PrimaryButton")
-        export_button.clicked.connect(self.export_pdf)
-        footer.addWidget(export_button)
-        preview_layout.addLayout(footer)
         workspace_layout.addWidget(preview_panel, 1)
+        return page
 
     def _settings_tab(self):
         tab = QWidget()
@@ -258,7 +325,7 @@ class UIMixin:
         metadata_layout.addRow("Decklist URL", self.project_decklist_url)
         layout.addWidget(metadata)
         layout.addStretch(1)
-        self.status = QLabel("READY", objectName="Status")
+        self.status = self._status_label("READY", "Arranger")
         layout.addWidget(self.status)
         scroll.setWidget(content)
         outer.addWidget(scroll)

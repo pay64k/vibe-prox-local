@@ -33,7 +33,7 @@ class ThemeMixin:
             QLabel {{ background: transparent; }}
             QCheckBox, QRadioButton {{ background: transparent; }}
             QMainWindow {{ background: {background}; }}
-            QFrame#Sidebar, QFrame#PreviewPanel {{
+            QFrame#Sidebar, QFrame#PreviewPanel, QFrame#AppHeader, QFrame#ConsolePanel {{
                 background: {surface};
                 border: 1px solid {line};
                 border-radius: 12px;
@@ -57,6 +57,10 @@ class ThemeMixin:
             QLabel#PageBadge {{
                 color: {accent}; background: transparent; border-radius: 8px;
                 padding: 7px 10px; font-size: 9pt; font-weight: 700;
+            }}
+            QLabel#ImagePreview {{
+                color: {muted}; background: {canvas};
+                border: 1px solid {line}; border-radius: 8px;
             }}
             QPushButton {{
                 color: {text}; background: {soft}; border: 1px solid {line};
@@ -106,6 +110,23 @@ class ThemeMixin:
                 border: 1px solid {line}; border-radius: 7px; gridline-color: {line};
                 selection-background-color: transparent; selection-color: {text};
             }}
+            QPlainTextEdit#ConsoleLog {{
+                color: {muted}; background: {canvas}; border: 1px solid {line};
+                border-radius: 7px; padding: 5px;
+                font-family: Consolas, "Cascadia Mono", monospace; font-size: 8pt;
+            }}
+            QListWidget {{
+                background: {panel}; border: 1px solid {line}; border-radius: 7px;
+                selection-background-color: transparent; selection-color: {text};
+            }}
+            QListWidget::item {{
+                background: transparent; border: 1px solid transparent;
+                border-radius: 8px; padding: 5px; margin: 3px;
+            }}
+            QListWidget::item:hover {{ background: {soft}; }}
+            QListWidget::item:selected {{
+                background: {surface}; border: 1px solid {accent};
+            }}
             QHeaderView::section {{
                 color: {muted}; background: {soft}; border: 0;
                 border-bottom: 1px solid {line}; padding: 7px; font-weight: 700;
@@ -115,6 +136,13 @@ class ThemeMixin:
                 text-align: center; min-height: 10px;
             }}
             QProgressBar::chunk {{ background: {accent}; border-radius: 5px; }}
+            QSlider::groove:horizontal {{
+                background: {soft}; height: 6px; border-radius: 3px;
+            }}
+            QSlider::handle:horizontal {{
+                background: {accent}; border: 0; width: 14px; margin: -5px 0;
+                border-radius: 7px;
+            }}
             QSplitter::handle {{ background: {line}; width: 5px; }}
             QMenu {{
                 color: {text}; background: {panel}; border: 1px solid {line};
@@ -146,3 +174,4 @@ class ThemeMixin:
         palette.setColor(QPalette.ColorGroup.Inactive, QPalette.ColorRole.HighlightedText, QColor(colors["text"]))
         self.setPalette(palette)
         self.canvas.set_background(colors["canvas"])
+        self.export_canvas.set_background(colors["canvas"])

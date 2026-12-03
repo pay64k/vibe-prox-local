@@ -3,17 +3,30 @@ import os
 import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 from PySide6.QtCore import QPoint
-from PySide6.QtGui import QPalette
-from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QMessageBox, QPushButton
+from PySide6.QtGui import QColor, QPalette
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QLabel,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+)
 
 import prox_local
 from prox_local import Card, ProxLocalApp
+from prox_local_core.upscaler.image_engine import (
+    Engine,
+    UPSCALE_ENGINE_METADATA_KEY,
+)
 
 
 class DesktopAppTests(unittest.TestCase):
@@ -23,6 +36,14 @@ class DesktopAppTests(unittest.TestCase):
 
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
+        self.app_data_patch = patch.dict(
+            os.environ,
+            {
+                "LOCALAPPDATA": self.temp_dir.name,
+                "APPDATA": self.temp_dir.name,
+            },
+        )
+        self.app_data_patch.start()
         self.window = ProxLocalApp()
         self.window.show()
         self.qt_app.processEvents()
@@ -32,6 +53,7 @@ class DesktopAppTests(unittest.TestCase):
             self.window.close()
         self.qt_app.processEvents()
         self.temp_dir.cleanup()
+        self.app_data_patch.stop()
 
     def make_card(self, name, color="red", size=(500, 700)):
         path = os.path.join(self.temp_dir.name, name)
@@ -80,6 +102,21 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(len(self.window.cards), 1)
         self.window.redo()
         self.assertEqual(len(self.window.cards), 2)
+
+    def test_project_persists_upscaled_image_reference(self):
+        original = self.make_card("original.png")
+        upscaled = self.make_card("upscaled.png", color="blue")
+        self.window.cards = [Card(original.path, 2, upscaled.path)]
+        self.window.refresh_cards()
+        project_path = os.path.join(self.temp_dir.name, "upscaled.proxlocal.json")
+
+        self.window._save_to(project_path)
+        self.window.cards.clear()
+        self.window._open_project_from(project_path)
+
+        self.assertEqual(self.window.cards[0].path, original.path)
+        self.assertEqual(self.window.cards[0].count, 2)
+        self.assertEqual(self.window.cards[0].upscaled_path, upscaled.path)
 
     def test_project_ignores_removed_card_options_and_migrates_cut_lines(self):
         card = self.make_card("legacy.png")
@@ -271,6 +308,9 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("Decklist URL", labels)
         self.assertIn("READY", labels)
         self.assertIn("Print preview", labels)
+        self.assertIn("Card library", labels)
+        self.assertIn("Upscaler queue", labels)
+        self.assertIn("PDF exporter", labels)
         self.assertIn("Debug mode", labels)
         self.assertIn("PROX LOCAL", labels)
         self.assertIn("v{}".format(prox_local.APP_VERSION), labels)
@@ -287,21 +327,29 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("Cut lines", labels)
         cards_tab = self.window.notebook.widget(0)
         actions_tab = self.window.notebook.widget(3)
-        preview_panel = self.window.canvas.parentWidget()
         cards_buttons = {
             button.text(): button for button in cards_tab.findChildren(QPushButton)
         }
         action_buttons = {button.text() for button in actions_tab.findChildren(QPushButton)}
+        preview_panel = self.window.canvas.parentWidget()
         preview_buttons = {
             button.text(): button for button in preview_panel.findChildren(QPushButton)
+        }
+        exporter_buttons = {
+            button.text(): button
+            for button in self.window.workflow_tabs.widget(3).findChildren(QPushButton)
         }
         self.assertIn("Add cards", cards_buttons)
         self.assertIn("Add folder", cards_buttons)
         self.assertNotIn("Add cards", action_buttons)
         self.assertNotIn("Add folder", action_buttons)
         self.assertNotIn("Export PDF", action_buttons)
-        self.assertIn("Export PDF", preview_buttons)
-        self.assertEqual(preview_buttons["Export PDF"].objectName(), "PrimaryButton")
+        self.assertIn("Export PDF", exporter_buttons)
+        self.assertEqual(exporter_buttons["Export PDF"].objectName(), "PrimaryButton")
+        self.assertEqual(
+            [self.window.workflow_tabs.tabText(index) for index in range(4)],
+            ["Library", "Upscaler", "Arranger", "Exporter"],
+        )
         self.assertNotIn("←  Previous", preview_buttons)
         self.assertNotIn("Next  →", preview_buttons)
         self.assertNotIn("DRAG CARDS TO REORDER", labels)
@@ -314,6 +362,49 @@ class DesktopAppTests(unittest.TestCase):
             [self.window.card_tree.horizontalHeaderItem(index).text() for index in range(3)],
             ["Image", "Qty", "Pixels"],
         )
+        self.assertGreater(self.window.library_grid.iconSize().height(), 100)
+        self.assertIsNot(self.window.canvas, self.window.export_canvas)
+        self.assertFalse(self.window.export_canvas.interactive)
+
+    def test_branding_and_console_stay_visible_and_collect_tab_messages(self):
+        root_layout = self.window.centralWidget().layout()
+        self.assertLess(
+            root_layout.indexOf(self.window.brand_header),
+            root_layout.indexOf(self.window.workflow_tabs),
+        )
+        self.assertLess(
+            root_layout.indexOf(self.window.workflow_tabs),
+            root_layout.indexOf(self.window.console_panel),
+        )
+        self.assertIsInstance(self.window.console_log, QPlainTextEdit)
+        self.assertTrue(self.window.console_log.isReadOnly())
+        self.assertEqual(
+            len(self.window.findChildren(QLabel, "BrandMark")),
+            1,
+        )
+
+        updates = (
+            (self.window.library_status, "Library message"),
+            (self.window.upscale_status, "Upscaler message"),
+            (self.window.status, "Arranger message"),
+            (self.window.export_status, "Exporter message"),
+        )
+        for label, message in updates:
+            label.setText(message)
+
+        log = self.window.console_log.toPlainText()
+        for tab_name, message in (
+            ("Library", "Library message"),
+            ("Upscaler", "Upscaler message"),
+            ("Arranger", "Arranger message"),
+            ("Exporter", "Exporter message"),
+        ):
+            self.assertIn("[{}] {}".format(tab_name, message), log)
+
+        for index in range(self.window.workflow_tabs.count()):
+            self.window.workflow_tabs.setCurrentIndex(index)
+            self.assertIs(self.window.brand_header.parentWidget(), self.window.centralWidget())
+            self.assertIs(self.window.console_panel.parentWidget(), self.window.centralWidget())
 
     def test_selection_highlights_are_transparent(self):
         palette = self.window.palette()
@@ -478,6 +569,58 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(self.window.page_index, 1)
         self.assertEqual(self.window._preview_geometry[-1], 1)
 
+    def test_exporter_preview_tracks_arranger_pages_without_taking_over_card_hits(self):
+        self.window.cards = [
+            self.make_card("preview-{}.png".format(index), size=(120, 160))
+            for index in range(10)
+        ]
+        self.window.refresh_cards()
+        self.qt_app.processEvents()
+        self.assertFalse(self.window.export_canvas._pixmap.isNull())
+        self.assertEqual(self.window.export_page_info.text(), "PAGE 1 / 2")
+
+        self.window.change_page(1)
+        self.wait_until(
+            lambda: self.window.export_page_info.text() == "PAGE 2 / 2"
+            and not self.window.export_canvas._pixmap.isNull()
+            and self.window.export_canvas._message == ""
+        )
+
+        self.assertEqual(self.window._preview_geometry[-1], 1)
+        self.assertEqual(self.window.page_info.text(), "PAGE 2 / 2")
+
+    def test_exporter_tint_updates_its_preview_without_tinting_arranger(self):
+        self.window.workflow_tabs.setCurrentIndex(3)
+        self.window.cards = [self.make_card("tint-preview.png", size=(120, 160))]
+        self.window.refresh_cards()
+        self.wait_until(
+            lambda: not self.window.export_canvas._pixmap.isNull()
+            and not self.window.canvas._pixmap.isNull()
+        )
+        exporter_before = self.window.export_canvas._pixmap.toImage().pixelColor(0, 0)
+        arranger_before = self.window.canvas._pixmap.toImage().pixelColor(0, 0)
+
+        self.window.tint_enable_checkbox.setChecked(True)
+        self.window.tint_sliders["Cyan"].setValue(100)
+        self.window.tint_sliders["Magenta"].setValue(0)
+        self.window.tint_sliders["Yellow"].setValue(0)
+        self.window.tint_sliders["Black"].setValue(0)
+        self.window.tint_sliders["Opacity"].setValue(100)
+        self.window.tint_print_values_checkbox.setChecked(False)
+        self.wait_until(
+            lambda: self.window.export_canvas._pixmap.toImage().pixelColor(0, 0)
+            != exporter_before
+        )
+
+        self.assertEqual(
+            self.window.export_canvas._pixmap.toImage().pixelColor(0, 0),
+            QColor(0, 255, 255),
+        )
+        self.assertEqual(
+            self.window.canvas._pixmap.toImage().pixelColor(0, 0),
+            arranger_before,
+        )
+
     def test_image_import_skips_duplicate_paths_and_accepts_folders(self):
         folder = os.path.join(self.temp_dir.name, "cards")
         os.mkdir(folder)
@@ -494,6 +637,36 @@ class DesktopAppTests(unittest.TestCase):
             self.assertEqual(open_image.call_count, 1)
             self.window._image_size(card.path)
             self.assertEqual(open_image.call_count, 1)
+
+    def test_library_image_queues_for_upscale_and_arranger_uses_saved_upscale(self):
+        source = self.make_card("library-card.png")
+        original = self.window.card_library.add_manual_images([Path(source.path)])[0]
+        output = self.window.card_library.output_path_for(original)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        metadata = PngInfo()
+        metadata.add_text(UPSCALE_ENGINE_METADATA_KEY, Engine.DETAIL.value)
+        Image.new("RGB", (2000, 2800), "blue").save(output, pnginfo=metadata)
+
+        self.window._refresh_library_grid(original)
+        self.window.library_grid.setCurrentRow(0)
+        self.qt_app.processEvents()
+        self.assertEqual(self.window.library_detail_model.text(), Engine.DETAIL.value)
+        self.assertEqual(self.window.library_detail_category.text(), "Other")
+        self.assertEqual(self.window.library_detail_upscaled_size.text(), "2000 × 2800 px")
+        self.assertEqual(self.window.library_detail_original_path.text(), str(original))
+        self.assertEqual(self.window.library_detail_upscaled_path.text(), str(output))
+        self.assertGreater(self.window.library_grid.iconSize().height(), 100)
+        self.assertFalse(self.window.library_preview.pixmap().isNull())
+
+        self.window.send_library_to_upscaler()
+        self.assertEqual(len(self.window._upscale_queue_paths), 1)
+        self.assertEqual(self.window._upscale_queue_paths[0], original)
+
+        self.window.workflow_tabs.setCurrentIndex(0)
+        self.window.send_library_to_arranger()
+        self.assertEqual(len(self.window.cards), 1)
+        self.assertEqual(self.window.cards[0].path, str(original))
+        self.assertEqual(self.window.cards[0].upscaled_path, str(output))
 
     def test_invalid_layout_is_reported_in_status(self):
         self.window.vars["card_width"].setText("999999")
