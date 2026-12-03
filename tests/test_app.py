@@ -312,6 +312,15 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("Print preview", labels)
         self.assertIn("Card library", labels)
         self.assertIn("Delete selected", labels)
+        library_actions = self.window.workflow_tabs.widget(0).layout().itemAt(1).layout()
+        self.assertNotIn(self.window.library_delete_button, [
+            library_actions.itemAt(index).widget()
+            for index in range(library_actions.count())
+        ])
+        self.assertIs(
+            self.window.library_delete_button.parentWidget(),
+            self.window.library_splitter.widget(1),
+        )
         self.assertIn("Upscaler queue", labels)
         self.assertNotIn("PDF exporter", labels)
         self.assertFalse(
