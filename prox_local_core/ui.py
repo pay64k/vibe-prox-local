@@ -144,7 +144,6 @@ class UIMixin:
         self.workflow_tab_bar.currentChanged.connect(self.workflow_tabs.setCurrentIndex)
         self.workflow_tabs.currentChanged.connect(self.workflow_tab_bar.setCurrentIndex)
         self.main_splitter = RoundedSplitter(Qt.Orientation.Vertical)
-        self.main_splitter.setChildrenCollapsible(False)
         self.main_splitter.addWidget(self.workflow_tabs)
         self.main_splitter.addWidget(console_panel)
         self.main_splitter.setStretchFactor(0, 1)
@@ -185,7 +184,6 @@ class UIMixin:
         self.console_log = QPlainTextEdit()
         self.console_log.setObjectName("ConsoleLog")
         self.console_log.setReadOnly(True)
-        self.console_log.setMinimumHeight(42)
         self.console_log.document().setMaximumBlockCount(200)
         layout.addWidget(self.console_log)
         return panel
@@ -216,12 +214,10 @@ class UIMixin:
         page_layout.setContentsMargins(0, 0, 0, 0)
         page_layout.setSpacing(0)
         workspace = RoundedSplitter(Qt.Orientation.Horizontal, page)
-        workspace.setChildrenCollapsible(False)
         self.arranger_splitter = workspace
         page_layout.addWidget(workspace, 1)
 
         sidebar = QFrame(objectName="Sidebar")
-        sidebar.setMinimumWidth(330)
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.setContentsMargins(14, 14, 14, 14)
         brand_row = QHBoxLayout()

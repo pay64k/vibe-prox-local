@@ -114,6 +114,11 @@ class ResizableImagePreview(ZoomPanMixin, QWidget):
             return
         super().mouseReleaseEvent(event)
 
+    def wheelEvent(self, event):
+        if self._handle_zoom_wheel(event):
+            return
+        super().wheelEvent(event)
+
     def _zoom_changed(self):
         self._update_zoom_cursor()
         self._update_scaled_pixmap()
@@ -231,9 +236,7 @@ class LibraryWorkflowMixin:
         self.library_preview_splitter = RoundedSplitter(
             Qt.Orientation.Vertical, details
         )
-        self.library_preview_splitter.setChildrenCollapsible(False)
         self.library_preview = ResizableImagePreview("Select an image to inspect it")
-        self.library_preview.setMinimumSize(220, 180)
         self.library_preview.setObjectName("ImagePreview")
         self._library_preview_paths = []
         self._library_preview_index = 0
@@ -252,9 +255,6 @@ class LibraryWorkflowMixin:
             lambda: self._step_library_preview(-1)
         )
         preview_navigation.addWidget(self.library_preview_previous)
-        self.library_preview_indicator = QLabel("Original")
-        self.library_preview_indicator.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        preview_navigation.addWidget(self.library_preview_indicator, 1)
         self.library_preview_next = QPushButton("→")
         self.library_preview_next.setToolTip("Show next image")
         self.library_preview_next.setAccessibleName("Next library preview")
@@ -263,6 +263,9 @@ class LibraryWorkflowMixin:
             lambda: self._step_library_preview(1)
         )
         preview_navigation.addWidget(self.library_preview_next)
+        self.library_preview_indicator = QLabel("Original")
+        self.library_preview_indicator.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        preview_navigation.addWidget(self.library_preview_indicator, 1)
         self.library_zoom_in_button = QPushButton("Zoom in")
         self.library_zoom_in_button.setAccessibleName("Zoom in library preview")
         self.library_zoom_in_button.clicked.connect(self.library_preview.zoom_in)
@@ -326,7 +329,6 @@ class LibraryWorkflowMixin:
         details_scroll.setObjectName("LibraryDetailsScroll")
         details_scroll.setWidgetResizable(True)
         details_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        details_scroll.setMinimumHeight(120)
         details_scroll.setWidget(details_content)
         self.library_preview_splitter.addWidget(details_scroll)
         self.library_preview_splitter.setStretchFactor(0, 3)

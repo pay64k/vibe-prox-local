@@ -93,7 +93,6 @@ class TintWorkflowMixin:
         layout.setSpacing(0)
 
         workspace = RoundedSplitter(Qt.Orientation.Horizontal, page)
-        workspace.setChildrenCollapsible(False)
         self.exporter_splitter = workspace
         preview_panel = QFrame(objectName="PreviewPanel")
         preview_layout = QVBoxLayout(preview_panel)
@@ -123,9 +122,6 @@ class TintWorkflowMixin:
         self.export_zoom_out_button.clicked.connect(self.export_canvas.zoom_out)
         self.export_zoom_reset_button.clicked.connect(self.export_canvas.reset_zoom)
         preview_layout.addWidget(self.export_canvas, 1)
-        preview_layout.addWidget(
-            QLabel("Scroll over the preview to move between sheets.", objectName="Status")
-        )
         workspace.addWidget(preview_panel)
 
         controls_scroll = QScrollArea()
@@ -208,14 +204,6 @@ class TintWorkflowMixin:
         self.tint_print_values_checkbox.setChecked(True)
         self.tint_print_values_checkbox.toggled.connect(self.schedule_redraw)
         controls_layout.addWidget(self.tint_print_values_checkbox)
-
-        self.export_warning = QLabel(
-            "The exporter uses upscaled images where available. Originals without an upscale "
-            "are listed before export and can be sent to the Upscaler tab."
-        )
-        self.export_warning.setWordWrap(True)
-        self.export_warning.setObjectName("Status")
-        controls_layout.addWidget(self.export_warning)
 
         self.export_button = QPushButton("Export PDF")
         self.export_button.setObjectName("PrimaryButton")

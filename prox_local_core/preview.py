@@ -56,6 +56,17 @@ class ZoomPanMixin:
             self._pan_offset = QPointF()
         self._zoom_changed()
 
+    def _handle_zoom_wheel(self, event):
+        if not event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            return False
+        delta = event.angleDelta().y() or event.pixelDelta().y()
+        if delta > 0:
+            self.zoom_in()
+        elif delta < 0:
+            self.zoom_out()
+        event.accept()
+        return True
+
     def reset_zoom(self):
         self._zoom_factor = 1.0
         self._pan_offset = QPointF()
@@ -124,7 +135,6 @@ class PreviewCanvas(ZoomPanMixin, QWidget):
         self._initialize_zoom_pan()
         self.app = app
         self.interactive = interactive
-        self.setMinimumSize(320, 280)
         self.setMouseTracking(True)
         self._pixmap = QPixmap()
         self._rendered_zoom_factor = 1.0
@@ -270,6 +280,8 @@ class PreviewCanvas(ZoomPanMixin, QWidget):
             self.app.schedule_redraw()
 
     def wheelEvent(self, event):
+        if not self.interactive and self._handle_zoom_wheel(event):
+            return
         direction = -1 if event.angleDelta().y() > 0 else 1
         self.app.change_page(direction)
         event.accept()

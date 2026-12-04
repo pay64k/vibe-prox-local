@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from .config import Card, IMAGE_TYPES, MAX_CARD_COPIES
+from .rendering import card_image_path
 from .upscaler.image_engine import UPSCALE_ENGINE_METADATA_KEY
 
 
@@ -119,7 +120,7 @@ class CardLibraryMixin:
         self.library_summary.setText("{} design{}".format(len(self.cards), "" if len(self.cards) == 1 else "s"))
         for index, card in enumerate(self.cards):
             try:
-                size = "{}×{}".format(*self._image_size(card.path))
+                size = "{}×{}".format(*self._image_size(card_image_path(card)))
             except OSError:
                 size = "Missing"
             self.card_tree.insertRow(index)

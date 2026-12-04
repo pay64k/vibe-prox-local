@@ -11,7 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QColor, QPalette, QPixmap
+from PySide6.QtGui import QColor, QPalette, QPixmap, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
@@ -70,6 +70,21 @@ class DesktopAppTests(unittest.TestCase):
             if time.monotonic() >= deadline:
                 self.fail("Timed out waiting for the Qt event")
             time.sleep(0.005)
+        self.qt_app.processEvents()
+
+    def send_wheel(self, widget, delta, modifiers):
+        position = QPointF(widget.rect().center())
+        event = QWheelEvent(
+            position,
+            QPointF(widget.mapToGlobal(position.toPoint())),
+            QPoint(),
+            QPoint(0, delta),
+            Qt.MouseButton.NoButton,
+            modifiers,
+            Qt.ScrollPhase.NoScrollPhase,
+            False,
+        )
+        self.qt_app.sendEvent(widget, event)
         self.qt_app.processEvents()
 
     def test_project_save_reopen_and_undo_redo(self):
@@ -313,6 +328,15 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("Print preview", labels)
         self.assertIn("Card library", labels)
         self.assertIn("Delete selected", labels)
+        self.assertNotIn(
+            "Scroll over the preview to change sheets; Ctrl+scroll to zoom.",
+            labels,
+        )
+        self.assertNotIn(
+            "The exporter uses upscaled images where available. Originals without an upscale "
+            "are listed before export and can be sent to the Upscaler tab.",
+            labels,
+        )
         for workflow_index in (0, 3):
             preview_button_labels = {
                 button.text()
@@ -464,6 +488,24 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIs(self.window.main_splitter.widget(0), self.window.workflow_tabs)
         self.assertIs(self.window.main_splitter.widget(1), self.window.console_panel)
         self.assertEqual(self.window.main_splitter.orientation(), Qt.Orientation.Vertical)
+        splitters = [
+            self.window.main_splitter,
+            self.window.library_splitter,
+            self.window.library_preview_splitter,
+            self.window.upscaler_splitter,
+            self.window.arranger_splitter,
+            self.window.exporter_splitter,
+        ]
+        self.assertTrue(
+            all(
+                splitter.childrenCollapsible()
+                and all(
+                    splitter.isCollapsible(index)
+                    for index in range(splitter.count())
+                )
+                for splitter in splitters
+            )
+        )
         horizontal_splitters = [
             splitter
             for splitter in self.window.findChildren(QSplitter)
@@ -584,6 +626,14 @@ class DesktopAppTests(unittest.TestCase):
             self.window.library_preview.parentWidget(),
             self.window.library_preview_container,
         )
+        self.assertLess(
+            self.window.library_preview_previous.x(),
+            self.window.library_preview_next.x(),
+        )
+        self.assertLess(
+            self.window.library_preview_next.x(),
+            self.window.library_preview_indicator.x(),
+        )
         self.assertEqual(
             self.window.library_preview_splitter.widget(1).objectName(),
             "LibraryDetailsScroll",
@@ -660,13 +710,13 @@ class DesktopAppTests(unittest.TestCase):
             original, 4, "nomosuni-span"
         )
         ultra_output.parent.mkdir(parents=True, exist_ok=True)
-        for output, engine, color in (
-            (ultra_output, Engine.AI_ULTRASHARP, "blue"),
-            (span_output, Engine.AI_SPAN, "green"),
+        for output, engine, color, size in (
+            (ultra_output, Engine.AI_ULTRASHARP, "blue", (48, 64)),
+            (span_output, Engine.AI_SPAN, "green", (96, 128)),
         ):
             metadata = PngInfo()
             metadata.add_text(UPSCALE_ENGINE_METADATA_KEY, engine.value)
-            Image.new("RGB", (48, 64), color).save(output, pnginfo=metadata)
+            Image.new("RGB", size, color).save(output, pnginfo=metadata)
 
         self.window._refresh_library_grid(original)
         self.window.cards = [Card(str(original))]
@@ -674,16 +724,37 @@ class DesktopAppTests(unittest.TestCase):
         selector = self.window.card_tree.cellWidget(0, 3)
         self.assertEqual(selector.count(), 3)
         self.assertEqual(selector.itemText(0), "Original")
+        self.assertEqual(self.window.card_tree.item(0, 2).text(), "500×700")
 
+        def arranged_card_pixel():
+            image = self.window.canvas._pixmap.toImage()
+            layout = self.window._preview_geometry[4]
+            x = round(
+                (layout["column_positions"][0] + float(self.window.settings["card_width"]) / 2)
+                * image.width()
+                / layout["page_width"]
+            )
+            y = round(
+                (layout["row_positions"][0] + float(self.window.settings["card_height"]) / 2)
+                * image.height()
+                / layout["page_height"]
+            )
+            return image.pixelColor(x, y)
+
+        self.assertEqual(arranged_card_pixel(), QColor("red"))
         selector.setCurrentIndex(selector.findData(str(ultra_output)))
         self.assertEqual(self.window.cards[0].upscaled_path, str(ultra_output))
         selector = self.window.card_tree.cellWidget(0, 3)
         self.assertEqual(selector.currentText(), Engine.AI_ULTRASHARP.value)
+        self.assertEqual(self.window.card_tree.item(0, 2).text(), "48×64")
+        self.assertEqual(arranged_card_pixel(), QColor("blue"))
         self.window.send_library_to_arranger()
         self.assertEqual(self.window.cards[0].upscaled_path, str(ultra_output))
 
         selector.setCurrentIndex(selector.findData(str(span_output)))
         self.assertEqual(self.window.cards[0].upscaled_path, str(span_output))
+        self.assertEqual(self.window.card_tree.item(0, 2).text(), "96×128")
+        self.assertEqual(arranged_card_pixel(), QColor("green"))
         self.assertEqual(
             self.window.card_tree.cellWidget(0, 3).currentText(),
             Engine.AI_SPAN.value,
@@ -691,12 +762,18 @@ class DesktopAppTests(unittest.TestCase):
 
         self.window.undo()
         self.assertEqual(self.window.cards[0].upscaled_path, str(ultra_output))
+        self.assertEqual(self.window.card_tree.item(0, 2).text(), "48×64")
+        self.assertEqual(arranged_card_pixel(), QColor("blue"))
         self.window.redo()
         self.assertEqual(self.window.cards[0].upscaled_path, str(span_output))
+        self.assertEqual(self.window.card_tree.item(0, 2).text(), "96×128")
+        self.assertEqual(arranged_card_pixel(), QColor("green"))
 
         selector = self.window.card_tree.cellWidget(0, 3)
         selector.setCurrentIndex(0)
         self.assertIsNone(self.window.cards[0].upscaled_path)
+        self.assertEqual(self.window.card_tree.item(0, 2).text(), "500×700")
+        self.assertEqual(arranged_card_pixel(), QColor("red"))
         new_output = self.window.card_library.output_path_for(
             original, 4, "real-cugan-no-denoise"
         )
@@ -936,6 +1013,57 @@ class DesktopAppTests(unittest.TestCase):
         self.window.library_zoom_reset_button.click()
         self.assertEqual(preview._zoom_factor, 1.0)
         self.assertEqual(preview._pan_offset, QPointF())
+
+    def test_ctrl_wheel_zooms_library_and_exporter_previews(self):
+        self.window.cards = [
+            self.make_card("ctrl-wheel-{}.png".format(index), size=(120, 160))
+            for index in range(10)
+        ]
+        self.window.refresh_cards()
+        self.wait_until(lambda: not self.window.export_canvas._pixmap.isNull())
+        self.window.change_page(1)
+        self.wait_until(
+            lambda: self.window.export_page_info.text() == "PAGE 2 / 2"
+            and not self.window.export_canvas._pixmap.isNull()
+        )
+
+        page_index = self.window.page_index
+        self.send_wheel(
+            self.window.export_canvas,
+            120,
+            Qt.KeyboardModifier.ControlModifier,
+        )
+        self.assertEqual(self.window.export_canvas._zoom_factor, 1.25)
+        self.assertEqual(self.window.page_index, page_index)
+        self.send_wheel(
+            self.window.export_canvas,
+            -120,
+            Qt.KeyboardModifier.ControlModifier,
+        )
+        self.assertEqual(self.window.export_canvas._zoom_factor, 1.0)
+        self.assertEqual(self.window.page_index, page_index)
+
+        self.send_wheel(
+            self.window.export_canvas,
+            120,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        self.assertEqual(self.window.page_index, page_index - 1)
+
+        preview = self.window.library_preview
+        preview.set_source_pixmap(QPixmap(self.make_card("ctrl-wheel-library.png").path))
+        self.send_wheel(
+            preview,
+            120,
+            Qt.KeyboardModifier.ControlModifier,
+        )
+        self.assertEqual(preview._zoom_factor, 1.25)
+        self.send_wheel(
+            preview,
+            -120,
+            Qt.KeyboardModifier.ControlModifier,
+        )
+        self.assertEqual(preview._zoom_factor, 1.0)
 
     def test_exporter_tint_updates_its_preview_without_tinting_arranger(self):
         self.window.workflow_tabs.setCurrentIndex(3)

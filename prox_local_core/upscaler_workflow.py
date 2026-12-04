@@ -61,7 +61,6 @@ class UpscalerWorkflowMixin:
         layout.setSpacing(0)
 
         workspace = RoundedSplitter(Qt.Orientation.Horizontal, page)
-        workspace.setChildrenCollapsible(False)
         self.upscaler_splitter = workspace
         layout.addWidget(workspace, 1)
 
@@ -89,7 +88,6 @@ class UpscalerWorkflowMixin:
         workspace.addWidget(queue_panel)
 
         controls_panel = QFrame(objectName="Sidebar")
-        controls_panel.setMinimumWidth(300)
         controls_layout = QVBoxLayout(controls_panel)
         controls_layout.setContentsMargins(14, 14, 14, 14)
         controls_layout.setSpacing(10)

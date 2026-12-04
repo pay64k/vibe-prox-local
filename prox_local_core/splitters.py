@@ -49,6 +49,7 @@ class RoundedSplitter(QSplitter):
     def __init__(self, orientation, parent=None):
         super().__init__(orientation, parent)
         self.setHandleWidth(14)
+        self.setChildrenCollapsible(True)
 
     def createHandle(self):
         return RoundedSplitterHandle(self.orientation(), self)
