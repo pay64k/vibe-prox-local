@@ -17,7 +17,7 @@ Prox Local is a PySide6 desktop application for arranging local card images into
 - Queue library images for traditional 4× filters, local CPU Real-ESRGAN/UltraSharp/SPAN models, or Real-CUGAN conservative/no-denoise models at native 2× and 4×. SPAN includes a 2× anime-focused HFA2k LUDVAE model. The queue shows overall progress, per-image progress, and elapsed time.
 - Work through the Upscaler queue on the left with its engine, install, progress, and queue controls on the right. The Arranger keeps its print preview left and card/page/project controls right; the Exporter keeps its preview left and tint/export controls right.
 - Send library images to the Arranger and choose each card's upscaled model in the **Upscaled** table column. The selection is shown per card, saved with the project, and used in previews and exports; choose **Original** to use the source image. Missing upscales can be queued from the Arranger.
-- Review the print-sheet preview in either Arranger or Exporter, scrolling over it to change sheets. The Exporter preview shows the selected CMYK tint and optional values footer as they will appear on the exported PDF. Tint is off by default; saved presets are supported.
+- Review the print-sheet preview in either Arranger or Exporter, scrolling over it to change sheets. The Exporter and Library image previews have Zoom in, Zoom out, and Reset zoom controls; drag a zoomed image with the mouse to pan. The Exporter preview shows the selected CMYK tint and optional values footer as they will appear on the exported PDF. Tint is off by default; saved presets are supported.
 
 ![Prox Local main app showing the card library and print preview](./screenshots/main-app.png)
 

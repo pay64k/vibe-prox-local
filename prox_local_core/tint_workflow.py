@@ -106,8 +106,22 @@ class TintWorkflowMixin:
         preview_header.addWidget(self.export_layout_summary)
         self.export_page_info = QLabel("", objectName="PageBadge")
         preview_header.addWidget(self.export_page_info)
+        self.export_zoom_in_button = QPushButton("Zoom in")
+        self.export_zoom_in_button.setAccessibleName("Zoom in exporter preview")
+        preview_header.addWidget(self.export_zoom_in_button)
+        self.export_zoom_out_button = QPushButton("Zoom out")
+        self.export_zoom_out_button.setAccessibleName("Zoom out exporter preview")
+        preview_header.addWidget(self.export_zoom_out_button)
+        self.export_zoom_reset_button = QPushButton("Reset zoom")
+        self.export_zoom_reset_button.setAccessibleName(
+            "Reset exporter preview zoom"
+        )
+        preview_header.addWidget(self.export_zoom_reset_button)
         preview_layout.addLayout(preview_header)
         self.export_canvas = PreviewCanvas(self, preview_panel, interactive=False)
+        self.export_zoom_in_button.clicked.connect(self.export_canvas.zoom_in)
+        self.export_zoom_out_button.clicked.connect(self.export_canvas.zoom_out)
+        self.export_zoom_reset_button.clicked.connect(self.export_canvas.reset_zoom)
         preview_layout.addWidget(self.export_canvas, 1)
         preview_layout.addWidget(
             QLabel("Scroll over the preview to move between sheets.", objectName="Status")

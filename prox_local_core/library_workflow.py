@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from .config import Card
+from .preview import ZoomPanMixin
 from .splitters import RoundedSplitter
 from .theme import PRIMARY_COLOR
 from .upscaler.card_library import (
@@ -41,33 +42,99 @@ from .upscaler.image_engine import SUPPORTED_SUFFIXES, UPSCALE_ENGINE_METADATA_K
 from .upscaler.limitless_import import CardImageFetchError
 
 
-class ResizableImagePreview(QLabel):
+class ResizableImagePreview(ZoomPanMixin, QWidget):
     def __init__(self, text):
-        super().__init__(text)
+        super().__init__()
+        self._initialize_zoom_pan()
+        self._text = text
         self._source_pixmap = QPixmap()
+        self._display_pixmap = QPixmap()
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+
+    def setText(self, text):
+        self._text = text
+        self.update()
+
+    def pixmap(self):
+        return self._display_pixmap
 
     def set_source_pixmap(self, pixmap):
         self._source_pixmap = pixmap
+        self._zoom_has_content = not pixmap.isNull()
+        self.reset_zoom()
         self._update_scaled_pixmap()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._update_scaled_pixmap()
 
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        if self._display_pixmap.isNull():
+            painter.setPen(self.palette().color(self.foregroundRole()))
+            painter.drawText(
+                self.contentsRect(),
+                Qt.AlignmentFlag.AlignCenter,
+                self._text,
+            )
+            return
+        image_rect = self._zoom_rect(
+            self._source_pixmap.size(), self.contentsRect(), True
+        )
+        painter.drawPixmap(image_rect, self._display_pixmap, self._display_pixmap.rect())
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            image_rect = self._zoom_rect(
+                self._source_pixmap.size(), self.contentsRect(), True
+            )
+            if self._begin_pan(event.position().toPoint(), image_rect):
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._move_pan(
+            event.position(),
+            self._source_pixmap.size(),
+            self.contentsRect(),
+            True,
+        ):
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if (
+            event.button() == Qt.MouseButton.LeftButton
+            and self._end_pan()
+        ):
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def _zoom_changed(self):
+        self._update_zoom_cursor()
+        self._update_scaled_pixmap()
+
     def _update_scaled_pixmap(self):
         if self._source_pixmap.isNull():
-            super().setPixmap(QPixmap())
+            self._display_pixmap = QPixmap()
+            self.update()
             return
-        size = self.contentsRect().size()
-        if size.isEmpty():
-            return
-        super().setPixmap(
-            self._source_pixmap.scaled(
-                size,
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            )
+        image_rect = self._zoom_rect(
+            self._source_pixmap.size(), self.contentsRect(), True
         )
+        if image_rect.isEmpty():
+            self._display_pixmap = QPixmap()
+            return
+        self._display_pixmap = self._source_pixmap.scaled(
+            image_rect.size(),
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        self.update()
 
 
 class LibraryWorkflowMixin:
@@ -166,7 +233,6 @@ class LibraryWorkflowMixin:
         )
         self.library_preview_splitter.setChildrenCollapsible(False)
         self.library_preview = ResizableImagePreview("Select an image to inspect it")
-        self.library_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.library_preview.setMinimumSize(220, 180)
         self.library_preview.setObjectName("ImagePreview")
         self._library_preview_paths = []
@@ -197,6 +263,20 @@ class LibraryWorkflowMixin:
             lambda: self._step_library_preview(1)
         )
         preview_navigation.addWidget(self.library_preview_next)
+        self.library_zoom_in_button = QPushButton("Zoom in")
+        self.library_zoom_in_button.setAccessibleName("Zoom in library preview")
+        self.library_zoom_in_button.clicked.connect(self.library_preview.zoom_in)
+        preview_navigation.addWidget(self.library_zoom_in_button)
+        self.library_zoom_out_button = QPushButton("Zoom out")
+        self.library_zoom_out_button.setAccessibleName("Zoom out library preview")
+        self.library_zoom_out_button.clicked.connect(self.library_preview.zoom_out)
+        preview_navigation.addWidget(self.library_zoom_out_button)
+        self.library_zoom_reset_button = QPushButton("Reset zoom")
+        self.library_zoom_reset_button.setAccessibleName(
+            "Reset library preview zoom"
+        )
+        self.library_zoom_reset_button.clicked.connect(self.library_preview.reset_zoom)
+        preview_navigation.addWidget(self.library_zoom_reset_button)
         preview_layout.addLayout(preview_navigation)
         self.library_preview_splitter.addWidget(self.library_preview_container)
 
@@ -230,10 +310,8 @@ class LibraryWorkflowMixin:
 
         self.library_open_original = QPushButton("Open original")
         self.library_open_original.clicked.connect(self.open_library_original)
-        details_content_layout.addWidget(self.library_open_original)
         self.library_open_upscaled = QPushButton("Open upscaled")
         self.library_open_upscaled.clicked.connect(self.open_library_upscaled)
-        details_content_layout.addWidget(self.library_open_upscaled)
 
         transfer = QHBoxLayout()
         self.library_send_upscaler = QPushButton("Send to upscaler")
@@ -244,7 +322,6 @@ class LibraryWorkflowMixin:
         self.library_send_arranger.clicked.connect(self.send_library_to_arranger)
         transfer.addWidget(self.library_send_upscaler)
         transfer.addWidget(self.library_send_arranger)
-        details_content_layout.addLayout(transfer)
         details_scroll = QScrollArea()
         details_scroll.setObjectName("LibraryDetailsScroll")
         details_scroll.setWidgetResizable(True)
@@ -256,6 +333,9 @@ class LibraryWorkflowMixin:
         self.library_preview_splitter.setStretchFactor(1, 2)
         self.library_preview_splitter.setSizes([380, 240])
         detail_layout.addWidget(self.library_preview_splitter, 1)
+        detail_layout.addWidget(self.library_open_original)
+        detail_layout.addWidget(self.library_open_upscaled)
+        detail_layout.addLayout(transfer)
         self.library_delete_button = QPushButton("Delete selected")
         self.library_delete_button.setEnabled(False)
         self.library_delete_button.clicked.connect(self.delete_selected_library_images)

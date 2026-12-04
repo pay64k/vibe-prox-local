@@ -5,7 +5,7 @@ import threading
 from collections import OrderedDict
 
 from PIL import Image
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QPointF, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QWidget
 
@@ -14,14 +14,120 @@ from .rendering import card_image_path, render_page
 from .tinting import tint_preview_image
 
 
-class PreviewCanvas(QWidget):
+class ZoomPanMixin:
+    MAX_ZOOM = 4.0
+    ZOOM_LEVELS = (
+        1.0,
+        1.25,
+        1.5625,
+        1.953125,
+        2.44140625,
+        3.0517578125,
+        3.814697265625,
+        MAX_ZOOM,
+    )
+
+    def _initialize_zoom_pan(self):
+        self._zoom_factor = 1.0
+        self._pan_offset = QPointF()
+        self._pan_start = None
+        self._pan_origin = QPointF()
+        self._zoom_has_content = False
+
+    def zoom_in(self):
+        if not self._zoom_has_content:
+            return
+        next_level = next(
+            (level for level in self.ZOOM_LEVELS if level > self._zoom_factor),
+            self.MAX_ZOOM,
+        )
+        self._zoom_factor = next_level
+        self._zoom_changed()
+
+    def zoom_out(self):
+        if not self._zoom_has_content:
+            return
+        previous_levels = [
+            level for level in self.ZOOM_LEVELS if level < self._zoom_factor
+        ]
+        if previous_levels:
+            self._zoom_factor = previous_levels[-1]
+        if self._zoom_factor == 1.0:
+            self._pan_offset = QPointF()
+        self._zoom_changed()
+
+    def reset_zoom(self):
+        self._zoom_factor = 1.0
+        self._pan_offset = QPointF()
+        self._pan_start = None
+        self._zoom_changed()
+
+    def _zoom_changed(self):
+        self._update_zoom_cursor()
+        self.update()
+
+    def _update_zoom_cursor(self):
+        if self._pan_start is not None:
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        elif self._zoom_has_content and self._zoom_factor > 1:
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+        else:
+            self.unsetCursor()
+
+    def _zoom_rect(self, source_size, viewport, fit_to_viewport):
+        if source_size.isEmpty() or viewport.isEmpty():
+            return QRect()
+        scale = 1.0
+        if fit_to_viewport:
+            scale = min(
+                viewport.width() / source_size.width(),
+                viewport.height() / source_size.height(),
+            )
+        width = max(1, round(source_size.width() * scale * self._zoom_factor))
+        height = max(1, round(source_size.height() * scale * self._zoom_factor))
+        max_x = max(0.0, (width - viewport.width()) / 2)
+        max_y = max(0.0, (height - viewport.height()) / 2)
+        self._pan_offset.setX(max(-max_x, min(max_x, self._pan_offset.x())))
+        self._pan_offset.setY(max(-max_y, min(max_y, self._pan_offset.y())))
+        x = round(viewport.x() + (viewport.width() - width) / 2 + self._pan_offset.x())
+        y = round(viewport.y() + (viewport.height() - height) / 2 + self._pan_offset.y())
+        return QRect(x, y, width, height)
+
+    def _begin_pan(self, point, image_rect):
+        if self._zoom_factor <= 1 or not image_rect.contains(point):
+            return False
+        self._pan_start = QPointF(point)
+        self._pan_origin = QPointF(self._pan_offset)
+        self._update_zoom_cursor()
+        return True
+
+    def _move_pan(self, point, source_size, viewport, fit_to_viewport):
+        if self._pan_start is None:
+            return False
+        self._pan_offset = self._pan_origin + (QPointF(point) - self._pan_start)
+        self._zoom_rect(source_size, viewport, fit_to_viewport)
+        self._update_zoom_cursor()
+        self.update()
+        return True
+
+    def _end_pan(self):
+        if self._pan_start is None:
+            return False
+        self._pan_start = None
+        self._update_zoom_cursor()
+        return True
+
+
+class PreviewCanvas(ZoomPanMixin, QWidget):
     def __init__(self, app, parent=None, interactive=True):
         super().__init__(parent)
+        self._initialize_zoom_pan()
         self.app = app
         self.interactive = interactive
         self.setMinimumSize(320, 280)
         self.setMouseTracking(True)
         self._pixmap = QPixmap()
+        self._rendered_zoom_factor = 1.0
         self._message = "PAGE READY FOR CARDS"
         self._show_empty_hint = True
 
@@ -29,7 +135,7 @@ class PreviewCanvas(QWidget):
         self._background = QColor(color)
         self.update()
 
-    def set_page(self, image, layout, item_count):
+    def set_page(self, image, layout, item_count, render_scale=1.0):
         rgba = image.convert("RGBA")
         raw = rgba.tobytes("raw", "RGBA")
         qimage = QImage(
@@ -40,8 +146,11 @@ class PreviewCanvas(QWidget):
             QImage.Format.Format_RGBA8888,
         ).copy()
         self._pixmap = QPixmap.fromImage(qimage)
+        self._rendered_zoom_factor = render_scale
         self._message = ""
         self._show_empty_hint = item_count == 0
+        self._zoom_has_content = True
+        self._update_zoom_cursor()
         x = (self.width() - self._pixmap.width()) // 2
         y = (self.height() - self._pixmap.height()) // 2
         if self.interactive:
@@ -59,6 +168,9 @@ class PreviewCanvas(QWidget):
         self._pixmap = QPixmap()
         self._message = message
         self._show_empty_hint = False
+        self._zoom_has_content = False
+        self._pan_start = None
+        self._update_zoom_cursor()
         if self.interactive:
             self.app._preview_geometry = None
         self.update()
@@ -71,9 +183,8 @@ class PreviewCanvas(QWidget):
             painter.setPen(QColor(self.app.colors.get("muted", "#9aa7b8")))
             painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self._message)
             return
-        x = (self.width() - self._pixmap.width()) // 2
-        y = (self.height() - self._pixmap.height()) // 2
-        painter.drawPixmap(x, y, self._pixmap)
+        image_rect = self._zoom_rect(self._logical_pixmap_size(), self.rect(), False)
+        painter.drawPixmap(image_rect, self._pixmap, self._pixmap.rect())
         if self._show_empty_hint:
             painter.setPen(QColor(self.app.colors.get("muted", "#9aa7b8")))
             painter.drawText(
@@ -88,6 +199,18 @@ class PreviewCanvas(QWidget):
 
     def mousePressEvent(self, event):
         if not self.interactive:
+            if (
+                event.button() == Qt.MouseButton.LeftButton
+                and not self._pixmap.isNull()
+                and self._begin_pan(
+                    event.position().toPoint(),
+                    self._zoom_rect(
+                        self._logical_pixmap_size(), self.rect(), False
+                    ),
+                )
+            ):
+                event.accept()
+                return
             super().mousePressEvent(event)
             return
         point = event.position().toPoint()
@@ -102,6 +225,12 @@ class PreviewCanvas(QWidget):
 
     def mouseReleaseEvent(self, event):
         if not self.interactive:
+            if (
+                event.button() == Qt.MouseButton.LeftButton
+                and self._end_pan()
+            ):
+                event.accept()
+                return
             super().mouseReleaseEvent(event)
             return
         if event.button() == Qt.MouseButton.LeftButton:
@@ -110,6 +239,35 @@ class PreviewCanvas(QWidget):
             event.accept()
         else:
             super().mouseReleaseEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if (
+            not self.interactive
+            and self._move_pan(
+                event.position(),
+                self._logical_pixmap_size(),
+                self.rect(),
+                False,
+            )
+        ):
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def _logical_pixmap_size(self):
+        if self._pixmap.isNull():
+            return QSize()
+        return QSize(
+            max(1, round(self._pixmap.width() / self._rendered_zoom_factor)),
+            max(1, round(self._pixmap.height() / self._rendered_zoom_factor)),
+        )
+
+    def _zoom_changed(self):
+        self._update_zoom_cursor()
+        if self.interactive:
+            self.update()
+        else:
+            self.app.schedule_redraw()
 
     def wheelEvent(self, event):
         direction = -1 if event.angleDelta().y() > 0 else 1
@@ -130,7 +288,14 @@ class PreviewMixin:
             return absolute_path, None, None
 
     def _preview_page_key(
-        self, settings, layout, items, page_index, preview_size, tint_settings=None
+        self,
+        settings,
+        layout,
+        items,
+        page_index,
+        preview_size,
+        tint_settings=None,
+        render_scale=1.0,
     ):
         page_items = items[page_index * layout["capacity"] : (page_index + 1) * layout["capacity"]]
         return (
@@ -139,6 +304,7 @@ class PreviewMixin:
             page_index,
             len(items),
             preview_size,
+            render_scale,
             tuple(sorted(tint_settings.items())) if tint_settings else None,
             tuple(
                 (
@@ -160,9 +326,16 @@ class PreviewMixin:
         preview_dpi,
         priority,
         tint_settings=None,
+        render_scale=1.0,
     ):
         page_key = self._preview_page_key(
-            settings, layout, items, page_index, preview_size, tint_settings
+            settings,
+            layout,
+            items,
+            page_index,
+            preview_size,
+            tint_settings,
+            render_scale,
         )
         if page_key in self._preview_page_cache or page_key in self._preview_pending:
             return page_key
@@ -323,6 +496,9 @@ class PreviewMixin:
         page_label = "PAGE {} / {}".format(self.page_index + 1, layout["pages"])
         count_label = "{} card{}".format(len(items), "" if len(items) == 1 else "s")
         for name, canvas in self._preview_canvases():
+            render_scale = (
+                canvas._zoom_factor if name == "exporter" else 1.0
+            )
             tint_settings = (
                 self.read_tint_settings()
                 if name == "exporter" and self.tint_enable_checkbox.isChecked()
@@ -334,12 +510,18 @@ class PreviewMixin:
             summary.setText(count_label)
             canvas_width = max(200, canvas.width())
             canvas_height = max(200, canvas.height())
-            preview_size = (max(1, canvas_width - 48), max(1, canvas_height - 40))
+            preview_size = (
+                max(1, round((canvas_width - 48) * render_scale)),
+                max(1, round((canvas_height - 40) * render_scale)),
+            )
             scale = min(
                 preview_size[0] / layout["page_width"],
                 preview_size[1] / layout["page_height"],
             )
-            preview_dpi = min(PREVIEW_DPI, scale * MM_PER_INCH)
+            preview_dpi = min(
+                PREVIEW_DPI * render_scale,
+                scale * MM_PER_INCH,
+            )
             page_cache_key = self._preview_page_key(
                 settings,
                 layout,
@@ -347,13 +529,15 @@ class PreviewMixin:
                 self.page_index,
                 preview_size,
                 tint_settings,
+                render_scale,
             )
             self._preview_current_keys[name] = page_cache_key
             if name == "arranger":
                 self._preview_current_key = page_cache_key
             preview = self._preview_page_cache.get(page_cache_key)
             if preview is None:
-                if self.page_index == 0:
+                render_inline = self.page_index == 0 and render_scale == 1.0
+                if render_inline:
                     preview = render_page(
                         settings,
                         layout,
@@ -387,12 +571,18 @@ class PreviewMixin:
                         preview_dpi,
                         priority=0,
                         tint_settings=tint_settings,
+                        render_scale=render_scale,
                     )
                     canvas.set_message("PREPARING PREVIEW…")
                     continue
             else:
                 self._preview_page_cache.move_to_end(page_cache_key)
-            canvas.set_page(preview, layout, len(page_items))
+            canvas.set_page(
+                preview,
+                layout,
+                len(page_items),
+                render_scale=render_scale,
+            )
             if name == "arranger" and items:
                 self._prefetch_next_pages(
                     settings,

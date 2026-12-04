@@ -10,8 +10,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QColor, QPalette, QPixmap
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -312,6 +313,16 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("Print preview", labels)
         self.assertIn("Card library", labels)
         self.assertIn("Delete selected", labels)
+        for workflow_index in (0, 3):
+            preview_button_labels = {
+                button.text()
+                for button in self.window.workflow_tabs.widget(
+                    workflow_index
+                ).findChildren(QPushButton)
+            }
+            self.assertIn("Zoom in", preview_button_labels)
+            self.assertIn("Zoom out", preview_button_labels)
+            self.assertIn("Reset zoom", preview_button_labels)
         library_actions = self.window.workflow_tabs.widget(0).layout().itemAt(1).layout()
         self.assertNotIn(self.window.library_delete_button, [
             library_actions.itemAt(index).widget()
@@ -320,6 +331,22 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIs(
             self.window.library_delete_button.parentWidget(),
             self.window.library_splitter.widget(1),
+        )
+        self.assertIs(
+            self.window.library_open_original.parentWidget(),
+            self.window.library_delete_button.parentWidget(),
+        )
+        self.assertIs(
+            self.window.library_open_upscaled.parentWidget(),
+            self.window.library_delete_button.parentWidget(),
+        )
+        self.assertIs(
+            self.window.library_send_upscaler.parentWidget(),
+            self.window.library_delete_button.parentWidget(),
+        )
+        self.assertIs(
+            self.window.library_send_arranger.parentWidget(),
+            self.window.library_delete_button.parentWidget(),
         )
         self.assertIn("Upscaler queue", labels)
         self.assertNotIn("PDF exporter", labels)
@@ -848,6 +875,67 @@ class DesktopAppTests(unittest.TestCase):
 
         self.assertEqual(self.window._preview_geometry[-1], 1)
         self.assertEqual(self.window.page_info.text(), "PAGE 2 / 2")
+
+    def test_exporter_preview_can_zoom_pan_and_reset(self):
+        self.window.cards = [self.make_card("zoom-export.png")]
+        self.window.refresh_cards()
+        self.wait_until(lambda: not self.window.export_canvas._pixmap.isNull())
+
+        canvas = self.window.export_canvas
+        fit_size = canvas._pixmap.size()
+        self.window.export_zoom_in_button.click()
+        self.assertEqual(canvas._zoom_factor, 1.25)
+        self.window.export_zoom_out_button.click()
+        self.assertEqual(canvas._zoom_factor, 1.0)
+        self.window.export_zoom_out_button.click()
+        self.assertEqual(canvas._zoom_factor, 1.0)
+        self.window.export_zoom_in_button.click()
+        for _ in range(20):
+            self.window.export_zoom_in_button.click()
+        self.assertEqual(canvas._zoom_factor, 4.0)
+        self.wait_until(
+            lambda: canvas._rendered_zoom_factor == 4.0
+            and canvas._pixmap.width() > fit_size.width() * 3
+        )
+        self.assertGreaterEqual(canvas._pixmap.width(), fit_size.width() * 3)
+        self.window.export_zoom_out_button.click()
+        self.assertEqual(canvas._zoom_factor, 3.814697265625)
+        self.window.export_zoom_in_button.click()
+        start = QPoint(canvas.width() // 2, canvas.height() // 2)
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=start)
+        QTest.mouseMove(canvas, start + QPoint(12, 8), delay=10)
+        QTest.mouseRelease(
+            canvas, Qt.MouseButton.LeftButton, pos=start + QPoint(12, 8)
+        )
+        self.assertNotEqual(canvas._pan_offset, QPointF())
+
+        self.window.export_zoom_reset_button.click()
+        self.assertEqual(canvas._zoom_factor, 1.0)
+        self.assertEqual(canvas._pan_offset, QPointF())
+
+    def test_library_preview_can_zoom_pan_and_reset(self):
+        card = self.make_card("zoom-library.png")
+        preview = self.window.library_preview
+        preview.set_source_pixmap(QPixmap(card.path))
+        self.qt_app.processEvents()
+
+        self.window.library_zoom_in_button.click()
+        self.assertEqual(preview._zoom_factor, 1.25)
+        self.window.library_zoom_out_button.click()
+        self.assertEqual(preview._zoom_factor, 1.0)
+        self.window.library_zoom_in_button.click()
+        self.assertEqual(preview._zoom_factor, 1.25)
+        start = QPoint(preview.width() // 2, preview.height() // 2)
+        QTest.mousePress(preview, Qt.MouseButton.LeftButton, pos=start)
+        QTest.mouseMove(preview, start + QPoint(12, 8), delay=10)
+        QTest.mouseRelease(
+            preview, Qt.MouseButton.LeftButton, pos=start + QPoint(12, 8)
+        )
+        self.assertNotEqual(preview._pan_offset, QPointF())
+
+        self.window.library_zoom_reset_button.click()
+        self.assertEqual(preview._zoom_factor, 1.0)
+        self.assertEqual(preview._pan_offset, QPointF())
 
     def test_exporter_tint_updates_its_preview_without_tinting_arranger(self):
         self.window.workflow_tabs.setCurrentIndex(3)

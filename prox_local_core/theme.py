@@ -62,7 +62,7 @@ class ThemeMixin:
                 color: {accent}; background: transparent; border-radius: 8px;
                 padding: 7px 10px; font-size: 9pt; font-weight: 700;
             }}
-            QLabel#ImagePreview {{
+            QWidget#ImagePreview {{
                 color: {muted}; background: {canvas};
                 border: 1px solid {line}; border-radius: 8px;
             }}
