@@ -8,10 +8,18 @@ from .config import MM_PER_INCH, Card
 from .debug_dimensions import draw_debug_dimensions
 
 
+def card_image_path(card):
+    upscaled_path = getattr(card, "upscaled_path", None)
+    if upscaled_path and os.path.isfile(upscaled_path):
+        return upscaled_path
+    return card.path
+
+
 def _card_image_cache_key(card, settings, size_px, is_preview):
-    stat = os.stat(card.path)
+    path = card_image_path(card)
+    stat = os.stat(path)
     return (
-        os.path.normcase(os.path.abspath(card.path)),
+        os.path.normcase(os.path.abspath(path)),
         stat.st_mtime_ns,
         stat.st_size,
         size_px,
@@ -25,7 +33,7 @@ def load_card_image(card, settings, size_px, image_cache=None, is_preview=False)
         image_cache.move_to_end(cache_key)
         return image_cache[cache_key]
 
-    with Image.open(card.path) as source:
+    with Image.open(card_image_path(card)) as source:
         if is_preview:
             orientation = source.getexif().get(274)
             oriented_width, oriented_height = source.size

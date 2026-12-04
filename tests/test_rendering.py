@@ -105,6 +105,22 @@ class RenderingTests(unittest.TestCase):
         self.assertEqual(image.getpixel((50, 50)), (190, 40, 50))
         self.assertEqual(image.getpixel((50, 0)), (190, 40, 50))
 
+    def test_arranger_prefers_upscaled_image_and_falls_back_to_original(self):
+        upscaled_path = os.path.join(self.temp_dir.name, "card-upscaled.png")
+        Image.new("RGB", (3200, 4400), "blue").save(upscaled_path)
+        settings = dict(DEFAULTS, bleed=0.0, cut_lines=False)
+        layout = layout_for(settings, 1)
+        card = Card(self.card_path, upscaled_path=upscaled_path)
+
+        upscaled_page = render_page(settings, layout, [(card, 1)], dpi=25.4)
+        x = round(layout["column_positions"][0] + settings["card_width"] / 2)
+        y = round(layout["row_positions"][0] + settings["card_height"] / 2)
+        self.assertEqual(upscaled_page.getpixel((x, y)), (0, 0, 255))
+
+        card.upscaled_path = os.path.join(self.temp_dir.name, "missing-upscale.png")
+        original_page = render_page(settings, layout, [(card, 1)], dpi=25.4)
+        self.assertEqual(original_page.getpixel((x, y)), (190, 40, 50))
+
     def test_low_resolution_card_images_fill_bounds_without_distorting_aspect_ratio(self):
         small_path = os.path.join(self.temp_dir.name, "small-card.png")
         source = Image.new("RGB", (40, 80), "white")

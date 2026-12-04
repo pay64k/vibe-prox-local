@@ -5,21 +5,139 @@ import threading
 from collections import OrderedDict
 
 from PIL import Image
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QPointF, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QWidget
 
 from .config import Card, MM_PER_INCH, PREVIEW_DPI, layout_for
-from .rendering import render_page
+from .rendering import card_image_path, render_page
+from .tinting import tint_preview_image
 
 
-class PreviewCanvas(QWidget):
-    def __init__(self, app, parent=None):
+class ZoomPanMixin:
+    MAX_ZOOM = 4.0
+    ZOOM_LEVELS = (
+        1.0,
+        1.25,
+        1.5625,
+        1.953125,
+        2.44140625,
+        3.0517578125,
+        3.814697265625,
+        MAX_ZOOM,
+    )
+
+    def _initialize_zoom_pan(self):
+        self._zoom_factor = 1.0
+        self._pan_offset = QPointF()
+        self._pan_start = None
+        self._pan_origin = QPointF()
+        self._zoom_has_content = False
+
+    def zoom_in(self):
+        if not self._zoom_has_content:
+            return
+        next_level = next(
+            (level for level in self.ZOOM_LEVELS if level > self._zoom_factor),
+            self.MAX_ZOOM,
+        )
+        self._zoom_factor = next_level
+        self._zoom_changed()
+
+    def zoom_out(self):
+        if not self._zoom_has_content:
+            return
+        previous_levels = [
+            level for level in self.ZOOM_LEVELS if level < self._zoom_factor
+        ]
+        if previous_levels:
+            self._zoom_factor = previous_levels[-1]
+        if self._zoom_factor == 1.0:
+            self._pan_offset = QPointF()
+        self._zoom_changed()
+
+    def _handle_zoom_wheel(self, event):
+        if not event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            return False
+        delta = event.angleDelta().y() or event.pixelDelta().y()
+        if delta > 0:
+            self.zoom_in()
+        elif delta < 0:
+            self.zoom_out()
+        event.accept()
+        return True
+
+    def reset_zoom(self):
+        self._zoom_factor = 1.0
+        self._pan_offset = QPointF()
+        self._pan_start = None
+        self._zoom_changed()
+
+    def _zoom_changed(self):
+        self._update_zoom_cursor()
+        self.update()
+
+    def _update_zoom_cursor(self):
+        if self._pan_start is not None:
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        elif self._zoom_has_content and self._zoom_factor > 1:
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+        else:
+            self.unsetCursor()
+
+    def _zoom_rect(self, source_size, viewport, fit_to_viewport):
+        if source_size.isEmpty() or viewport.isEmpty():
+            return QRect()
+        scale = 1.0
+        if fit_to_viewport:
+            scale = min(
+                viewport.width() / source_size.width(),
+                viewport.height() / source_size.height(),
+            )
+        width = max(1, round(source_size.width() * scale * self._zoom_factor))
+        height = max(1, round(source_size.height() * scale * self._zoom_factor))
+        max_x = max(0.0, (width - viewport.width()) / 2)
+        max_y = max(0.0, (height - viewport.height()) / 2)
+        self._pan_offset.setX(max(-max_x, min(max_x, self._pan_offset.x())))
+        self._pan_offset.setY(max(-max_y, min(max_y, self._pan_offset.y())))
+        x = round(viewport.x() + (viewport.width() - width) / 2 + self._pan_offset.x())
+        y = round(viewport.y() + (viewport.height() - height) / 2 + self._pan_offset.y())
+        return QRect(x, y, width, height)
+
+    def _begin_pan(self, point, image_rect):
+        if self._zoom_factor <= 1 or not image_rect.contains(point):
+            return False
+        self._pan_start = QPointF(point)
+        self._pan_origin = QPointF(self._pan_offset)
+        self._update_zoom_cursor()
+        return True
+
+    def _move_pan(self, point, source_size, viewport, fit_to_viewport):
+        if self._pan_start is None:
+            return False
+        self._pan_offset = self._pan_origin + (QPointF(point) - self._pan_start)
+        self._zoom_rect(source_size, viewport, fit_to_viewport)
+        self._update_zoom_cursor()
+        self.update()
+        return True
+
+    def _end_pan(self):
+        if self._pan_start is None:
+            return False
+        self._pan_start = None
+        self._update_zoom_cursor()
+        return True
+
+
+class PreviewCanvas(ZoomPanMixin, QWidget):
+    def __init__(self, app, parent=None, interactive=True):
         super().__init__(parent)
+        self._initialize_zoom_pan()
         self.app = app
-        self.setMinimumSize(320, 280)
+        self.interactive = interactive
         self.setMouseTracking(True)
         self._pixmap = QPixmap()
+        self._rendered_zoom_factor = 1.0
         self._message = "PAGE READY FOR CARDS"
         self._show_empty_hint = True
 
@@ -27,7 +145,7 @@ class PreviewCanvas(QWidget):
         self._background = QColor(color)
         self.update()
 
-    def set_page(self, image, layout, item_count):
+    def set_page(self, image, layout, item_count, render_scale=1.0):
         rgba = image.convert("RGBA")
         raw = rgba.tobytes("raw", "RGBA")
         qimage = QImage(
@@ -38,25 +156,33 @@ class PreviewCanvas(QWidget):
             QImage.Format.Format_RGBA8888,
         ).copy()
         self._pixmap = QPixmap.fromImage(qimage)
+        self._rendered_zoom_factor = render_scale
         self._message = ""
         self._show_empty_hint = item_count == 0
+        self._zoom_has_content = True
+        self._update_zoom_cursor()
         x = (self.width() - self._pixmap.width()) // 2
         y = (self.height() - self._pixmap.height()) // 2
-        self.app._preview_geometry = (
-            x,
-            y,
-            self._pixmap.width(),
-            self._pixmap.height(),
-            layout,
-            item_count,
-        )
+        if self.interactive:
+            self.app._preview_geometry = (
+                x,
+                y,
+                self._pixmap.width(),
+                self._pixmap.height(),
+                layout,
+                item_count,
+            )
         self.update()
 
     def set_message(self, message):
         self._pixmap = QPixmap()
         self._message = message
         self._show_empty_hint = False
-        self.app._preview_geometry = None
+        self._zoom_has_content = False
+        self._pan_start = None
+        self._update_zoom_cursor()
+        if self.interactive:
+            self.app._preview_geometry = None
         self.update()
 
     def paintEvent(self, _event):
@@ -67,9 +193,8 @@ class PreviewCanvas(QWidget):
             painter.setPen(QColor(self.app.colors.get("muted", "#9aa7b8")))
             painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self._message)
             return
-        x = (self.width() - self._pixmap.width()) // 2
-        y = (self.height() - self._pixmap.height()) // 2
-        painter.drawPixmap(x, y, self._pixmap)
+        image_rect = self._zoom_rect(self._logical_pixmap_size(), self.rect(), False)
+        painter.drawPixmap(image_rect, self._pixmap, self._pixmap.rect())
         if self._show_empty_hint:
             painter.setPen(QColor(self.app.colors.get("muted", "#9aa7b8")))
             painter.drawText(
@@ -83,6 +208,21 @@ class PreviewCanvas(QWidget):
         self.app.schedule_redraw()
 
     def mousePressEvent(self, event):
+        if not self.interactive:
+            if (
+                event.button() == Qt.MouseButton.LeftButton
+                and not self._pixmap.isNull()
+                and self._begin_pan(
+                    event.position().toPoint(),
+                    self._zoom_rect(
+                        self._logical_pixmap_size(), self.rect(), False
+                    ),
+                )
+            ):
+                event.accept()
+                return
+            super().mousePressEvent(event)
+            return
         point = event.position().toPoint()
         if event.button() == Qt.MouseButton.LeftButton:
             self.app.drag_start(point.x(), point.y())
@@ -94,6 +234,15 @@ class PreviewCanvas(QWidget):
             super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event):
+        if not self.interactive:
+            if (
+                event.button() == Qt.MouseButton.LeftButton
+                and self._end_pan()
+            ):
+                event.accept()
+                return
+            super().mouseReleaseEvent(event)
+            return
         if event.button() == Qt.MouseButton.LeftButton:
             point = event.position().toPoint()
             self.app.drag_end(point.x(), point.y())
@@ -101,7 +250,38 @@ class PreviewCanvas(QWidget):
         else:
             super().mouseReleaseEvent(event)
 
+    def mouseMoveEvent(self, event):
+        if (
+            not self.interactive
+            and self._move_pan(
+                event.position(),
+                self._logical_pixmap_size(),
+                self.rect(),
+                False,
+            )
+        ):
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def _logical_pixmap_size(self):
+        if self._pixmap.isNull():
+            return QSize()
+        return QSize(
+            max(1, round(self._pixmap.width() / self._rendered_zoom_factor)),
+            max(1, round(self._pixmap.height() / self._rendered_zoom_factor)),
+        )
+
+    def _zoom_changed(self):
+        self._update_zoom_cursor()
+        if self.interactive:
+            self.update()
+        else:
+            self.app.schedule_redraw()
+
     def wheelEvent(self, event):
+        if not self.interactive and self._handle_zoom_wheel(event):
+            return
         direction = -1 if event.angleDelta().y() > 0 else 1
         self.app.change_page(direction)
         event.accept()
@@ -119,7 +299,16 @@ class PreviewMixin:
         except OSError:
             return absolute_path, None, None
 
-    def _preview_page_key(self, settings, layout, items, page_index, preview_size):
+    def _preview_page_key(
+        self,
+        settings,
+        layout,
+        items,
+        page_index,
+        preview_size,
+        tint_settings=None,
+        render_scale=1.0,
+    ):
         page_items = items[page_index * layout["capacity"] : (page_index + 1) * layout["capacity"]]
         return (
             tuple(sorted((key, tuple(value) if isinstance(value, list) else value) for key, value in settings.items())),
@@ -127,19 +316,55 @@ class PreviewMixin:
             page_index,
             len(items),
             preview_size,
+            render_scale,
+            tuple(sorted(tint_settings.items())) if tint_settings else None,
             tuple(
-                (self._preview_file_key(card.path), copy_number)
+                (
+                    self._preview_file_key(card.path),
+                    self._preview_file_key(card_image_path(card)),
+                    copy_number,
+                )
                 for card, copy_number in page_items
             ),
         )
 
-    def _queue_preview_page(self, settings, layout, items, page_index, preview_size, preview_dpi, priority):
-        page_key = self._preview_page_key(settings, layout, items, page_index, preview_size)
+    def _queue_preview_page(
+        self,
+        settings,
+        layout,
+        items,
+        page_index,
+        preview_size,
+        preview_dpi,
+        priority,
+        tint_settings=None,
+        render_scale=1.0,
+    ):
+        page_key = self._preview_page_key(
+            settings,
+            layout,
+            items,
+            page_index,
+            preview_size,
+            tint_settings,
+            render_scale,
+        )
         if page_key in self._preview_page_cache or page_key in self._preview_pending:
             return page_key
         page_items = items[page_index * layout["capacity"] : (page_index + 1) * layout["capacity"]]
-        snapshot_items = [(Card(card.path, card.count), copy_number) for card, copy_number in page_items]
-        job = (page_key, dict(settings), dict(layout), snapshot_items, preview_dpi, preview_size)
+        snapshot_items = [
+            (Card(card.path, card.count, card.upscaled_path), copy_number)
+            for card, copy_number in page_items
+        ]
+        job = (
+            page_key,
+            dict(settings),
+            dict(layout),
+            snapshot_items,
+            preview_dpi,
+            preview_size,
+            dict(tint_settings) if tint_settings else None,
+        )
         with self._preview_job_lock:
             if self._preview_stop_event.is_set():
                 return page_key
@@ -164,7 +389,15 @@ class PreviewMixin:
                     if worker in self._preview_worker_threads:
                         self._preview_worker_threads.remove(worker)
                     return
-            page_key, settings, layout, page_items, preview_dpi, preview_size = job
+            (
+                page_key,
+                settings,
+                layout,
+                page_items,
+                preview_dpi,
+                preview_size,
+                tint_settings,
+            ) = job
             try:
                 preview = render_page(
                     settings,
@@ -174,6 +407,17 @@ class PreviewMixin:
                     is_preview=True,
                     image_cache=OrderedDict(),
                 )
+                if tint_settings:
+                    preview = tint_preview_image(
+                        preview,
+                        tint_settings["cyan"],
+                        tint_settings["magenta"],
+                        tint_settings["yellow"],
+                        tint_settings["black"],
+                        tint_settings["opacity"],
+                        preview_dpi,
+                        tint_settings["print_values"],
+                    )
                 preview.thumbnail(preview_size, Image.Resampling.LANCZOS)
             except Exception as error:
                 self._preview_result_queue.put((page_key, None, error))
@@ -190,23 +434,31 @@ class PreviewMixin:
             self._preview_poll_timer.start(25)
 
     def _poll_preview_results(self):
+        redraw_current = False
         while True:
             try:
                 page_key, preview, error = self._preview_result_queue.get_nowait()
             except queue.Empty:
                 break
             self._preview_pending.discard(page_key)
+            current_canvases = [
+                (name, canvas)
+                for name, canvas in self._preview_canvases()
+                if self._preview_current_keys.get(name) == page_key
+            ]
             if error is not None:
-                self.status.setText("Preview rendering failed: {}".format(error))
-                if page_key == self._preview_current_key:
-                    self.canvas.set_message("PREVIEW COULD NOT BE RENDERED")
+                if any(name == "arranger" for name, _canvas in current_canvases):
+                    self.status.setText("Preview rendering failed: {}".format(error))
+                for _name, canvas in current_canvases:
+                    canvas.set_message("PREVIEW COULD NOT BE RENDERED")
             else:
                 self._preview_page_cache[page_key] = preview
                 self._preview_page_cache.move_to_end(page_key)
                 while len(self._preview_page_cache) > 8:
                     self._preview_page_cache.popitem(last=False)
-                if page_key == self._preview_current_key:
-                    self.redraw()
+                redraw_current = redraw_current or bool(current_canvases)
+        if redraw_current:
+            self.redraw()
         if not self._preview_pending and self._preview_poll_timer:
             self._preview_poll_timer.stop()
 
@@ -246,48 +498,119 @@ class PreviewMixin:
             layout = layout_for(settings, len(items))
         except (ValueError, TypeError) as error:
             self.status.setText(str(error))
-            self.canvas.set_message("CHECK THE LAYOUT VALUES")
+            for _name, canvas in self._preview_canvases():
+                canvas.set_message("CHECK THE LAYOUT VALUES")
             return
         self.page_index = min(self.page_index, layout["pages"] - 1)
         page_items = items[
             self.page_index * layout["capacity"] : (self.page_index + 1) * layout["capacity"]
         ]
-        self.page_info.setText("PAGE {} / {}".format(self.page_index + 1, layout["pages"]))
-        self.layout_summary.setText(
-            "{} card{}".format(len(items), "" if len(items) == 1 else "s")
-        )
-        canvas_width = max(200, self.canvas.width())
-        canvas_height = max(200, self.canvas.height())
-        preview_size = (max(1, canvas_width - 48), max(1, canvas_height - 40))
-        scale = min(preview_size[0] / layout["page_width"], preview_size[1] / layout["page_height"])
-        preview_dpi = min(PREVIEW_DPI, scale * MM_PER_INCH)
-        page_cache_key = self._preview_page_key(settings, layout, items, self.page_index, preview_size)
-        self._preview_current_key = page_cache_key
-        preview = self._preview_page_cache.get(page_cache_key)
-        if preview is None:
-            if self.page_index == 0:
-                self._prefetch_next_pages(settings, layout, items, self.page_index, preview_size, preview_dpi)
-                preview = render_page(
+        page_label = "PAGE {} / {}".format(self.page_index + 1, layout["pages"])
+        count_label = "{} card{}".format(len(items), "" if len(items) == 1 else "s")
+        for name, canvas in self._preview_canvases():
+            render_scale = (
+                canvas._zoom_factor if name == "exporter" else 1.0
+            )
+            tint_settings = (
+                self.read_tint_settings()
+                if name == "exporter" and self.tint_enable_checkbox.isChecked()
+                else None
+            )
+            page_info = self.page_info if name == "arranger" else self.export_page_info
+            summary = self.layout_summary if name == "arranger" else self.export_layout_summary
+            page_info.setText(page_label)
+            summary.setText(count_label)
+            canvas_width = max(200, canvas.width())
+            canvas_height = max(200, canvas.height())
+            preview_size = (
+                max(1, round((canvas_width - 48) * render_scale)),
+                max(1, round((canvas_height - 40) * render_scale)),
+            )
+            scale = min(
+                preview_size[0] / layout["page_width"],
+                preview_size[1] / layout["page_height"],
+            )
+            preview_dpi = min(
+                PREVIEW_DPI * render_scale,
+                scale * MM_PER_INCH,
+            )
+            page_cache_key = self._preview_page_key(
+                settings,
+                layout,
+                items,
+                self.page_index,
+                preview_size,
+                tint_settings,
+                render_scale,
+            )
+            self._preview_current_keys[name] = page_cache_key
+            if name == "arranger":
+                self._preview_current_key = page_cache_key
+            preview = self._preview_page_cache.get(page_cache_key)
+            if preview is None:
+                render_inline = self.page_index == 0 and render_scale == 1.0
+                if render_inline:
+                    preview = render_page(
+                        settings,
+                        layout,
+                        page_items,
+                        dpi=preview_dpi,
+                        is_preview=True,
+                        image_cache=self._preview_cache,
+                    )
+                    if tint_settings:
+                        preview = tint_preview_image(
+                            preview,
+                            tint_settings["cyan"],
+                            tint_settings["magenta"],
+                            tint_settings["yellow"],
+                            tint_settings["black"],
+                            tint_settings["opacity"],
+                            preview_dpi,
+                            tint_settings["print_values"],
+                        )
+                    preview.thumbnail(preview_size, Image.Resampling.LANCZOS)
+                    self._preview_page_cache[page_cache_key] = preview
+                    while len(self._preview_page_cache) > 8:
+                        self._preview_page_cache.popitem(last=False)
+                else:
+                    self._queue_preview_page(
+                        settings,
+                        layout,
+                        items,
+                        self.page_index,
+                        preview_size,
+                        preview_dpi,
+                        priority=0,
+                        tint_settings=tint_settings,
+                        render_scale=render_scale,
+                    )
+                    canvas.set_message("PREPARING PREVIEW…")
+                    continue
+            else:
+                self._preview_page_cache.move_to_end(page_cache_key)
+            canvas.set_page(
+                preview,
+                layout,
+                len(page_items),
+                render_scale=render_scale,
+            )
+            if name == "arranger" and items:
+                self._prefetch_next_pages(
                     settings,
                     layout,
-                    page_items,
-                    dpi=preview_dpi,
-                    is_preview=True,
-                    image_cache=self._preview_cache,
+                    items,
+                    self.page_index,
+                    preview_size,
+                    preview_dpi,
                 )
-                preview.thumbnail(preview_size, Image.Resampling.LANCZOS)
-                self._preview_page_cache[page_cache_key] = preview
-                while len(self._preview_page_cache) > 8:
-                    self._preview_page_cache.popitem(last=False)
-            else:
-                self._queue_preview_page(settings, layout, items, self.page_index, preview_size, preview_dpi, priority=0)
-                self.canvas.set_message("PREPARING PREVIEW…")
-                return
-        else:
-            self._preview_page_cache.move_to_end(page_cache_key)
-        self.canvas.set_page(preview, layout, len(page_items))
-        if items:
-            self._prefetch_next_pages(settings, layout, items, self.page_index, preview_size, preview_dpi)
+
+    def _preview_canvases(self):
+        canvases = [("arranger", self.canvas)]
+        export_canvas = getattr(self, "export_canvas", None)
+        if export_canvas is not None:
+            canvases.append(("exporter", export_canvas))
+        return canvases
 
     def _item_index_at(self, x, y):
         geometry = getattr(self, "_preview_geometry", None)

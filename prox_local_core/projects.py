@@ -102,7 +102,12 @@ class ProjectMixin:
                 count = item.get("count", 1)
                 if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= MAX_CARD_COPIES:
                     raise ValueError("Card copy counts must be between 1 and {}.".format(MAX_CARD_COPIES))
-                cards.append(Card(item["path"], count))
+                upscaled_path = item.get("upscaled_path")
+                if upscaled_path is not None and (
+                    not isinstance(upscaled_path, str) or not upscaled_path
+                ):
+                    raise ValueError("A card entry has an invalid upscaled image path.")
+                cards.append(Card(item["path"], count, upscaled_path))
             layout_for(settings, max(1, len(cards)))
             missing = [card.path for card in cards if not os.path.isfile(card.path)]
             self._building = True
@@ -150,7 +155,14 @@ class ProjectMixin:
             "decklist": self.project_decklist.toPlainText(),
             "decklist_url": self.project_decklist_url.text(),
             "settings": self.read_settings(),
-            "cards": [asdict(card) for card in self.cards],
+            "cards": [
+                {
+                    key: value
+                    for key, value in asdict(card).items()
+                    if key != "upscaled_path" or value is not None
+                }
+                for card in self.cards
+            ],
         }
 
     def save_project(self):

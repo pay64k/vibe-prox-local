@@ -1,10 +1,20 @@
 import copy
 import os
+from pathlib import Path
 
 from PIL import Image
-from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox, QTableWidgetItem
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFileDialog,
+    QInputDialog,
+    QMessageBox,
+    QTableWidgetItem,
+)
 
 from .config import Card, IMAGE_TYPES, MAX_CARD_COPIES
+from .rendering import card_image_path
+from .upscaler.image_engine import UPSCALE_ENGINE_METADATA_KEY
 
 
 class CardLibraryMixin:
@@ -110,7 +120,7 @@ class CardLibraryMixin:
         self.library_summary.setText("{} design{}".format(len(self.cards), "" if len(self.cards) == 1 else "s"))
         for index, card in enumerate(self.cards):
             try:
-                size = "{}×{}".format(*self._image_size(card.path))
+                size = "{}×{}".format(*self._image_size(card_image_path(card)))
             except OSError:
                 size = "Missing"
             self.card_tree.insertRow(index)
@@ -119,11 +129,86 @@ class CardLibraryMixin:
             self.card_tree.setItem(index, 0, name_item)
             self.card_tree.setItem(index, 1, QTableWidgetItem(str(card.count)))
             self.card_tree.setItem(index, 2, QTableWidgetItem(size))
+            upscale_selector = QComboBox()
+            options = self._upscaled_options_for_card(card)
+            selected_index = 0
+            for label, output_path in options:
+                upscale_selector.addItem(label, output_path)
+                if self._same_upscaled_path(output_path, card.upscaled_path):
+                    selected_index = upscale_selector.count() - 1
+                if output_path:
+                    upscale_selector.setItemData(
+                        upscale_selector.count() - 1,
+                        output_path,
+                        Qt.ItemDataRole.ToolTipRole,
+                    )
+            upscale_selector.setCurrentIndex(selected_index)
+            upscale_selector.currentIndexChanged.connect(
+                lambda _value, card_index=index, selector=upscale_selector: (
+                    self.set_card_upscaled_path(card_index, selector.currentData())
+                )
+            )
+            self.card_tree.setCellWidget(index, 3, upscale_selector)
         if self.cards:
             target = min(selection if selection is not None else 0, len(self.cards) - 1)
             self.card_tree.selectRow(target)
             self.card_tree.scrollToItem(self.card_tree.item(target, 0))
         self.redraw()
+
+    def _upscaled_options_for_card(self, card):
+        options = [("Original", None)]
+        known_paths = set()
+        try:
+            outputs = self.card_library.upscaled_paths_for(Path(card.path))
+        except ValueError:
+            outputs = ()
+        for output in outputs:
+            output_path = str(output)
+            known_paths.add(os.path.normcase(os.path.abspath(output_path)))
+            try:
+                with Image.open(output) as image:
+                    label = image.info.get(UPSCALE_ENGINE_METADATA_KEY, output.name)
+            except OSError:
+                label = "Unreadable: {}".format(output.name)
+            options.append((label, output_path))
+
+        selected_path = card.upscaled_path
+        if (
+            selected_path
+            and os.path.normcase(os.path.abspath(selected_path)) not in known_paths
+        ):
+            if os.path.isfile(selected_path):
+                try:
+                    with Image.open(selected_path) as image:
+                        label = image.info.get(
+                            UPSCALE_ENGINE_METADATA_KEY,
+                            os.path.basename(selected_path),
+                        )
+                except OSError:
+                    label = "Unreadable: {}".format(os.path.basename(selected_path))
+            else:
+                label = "Unavailable: {}".format(os.path.basename(selected_path))
+            options.append((label, selected_path))
+        return options
+
+    @staticmethod
+    def _same_upscaled_path(left, right):
+        if left is None or right is None:
+            return left is right
+        return os.path.normcase(os.path.abspath(left)) == os.path.normcase(
+            os.path.abspath(right)
+        )
+
+    def set_card_upscaled_path(self, index, upscaled_path):
+        if not 0 <= index < len(self.cards):
+            return
+        self.card_tree.selectRow(index)
+        card = self.cards[index]
+        if self._same_upscaled_path(card.upscaled_path, upscaled_path):
+            return
+        self.snapshot()
+        card.upscaled_path = upscaled_path
+        self.refresh_cards()
 
     def selected_index(self):
         row = self.card_tree.currentRow()

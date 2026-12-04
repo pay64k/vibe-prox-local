@@ -17,4 +17,4 @@ test: init
 
 build: init
     {{python}} -m pip install -r requirements-build.txt
-    {{python}} -m PyInstaller --noconfirm --clean --windowed --name ProxLocal-{{version}} --add-data "VERSION;." prox_local.py
+    {{python}} -m PyInstaller --noconfirm --clean --windowed --name ProxLocal-{{version}} --add-data "VERSION;." --add-data "prox_local_core/upscaler/cpu_inference_worker.py;prox_local_core/upscaler" prox_local.py
