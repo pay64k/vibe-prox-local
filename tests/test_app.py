@@ -372,10 +372,10 @@ class DesktopAppTests(unittest.TestCase):
             cards_buttons["Add cards"].mapTo(cards_tab, QPoint(0, 0)).y(),
             self.window.card_tree.mapTo(cards_tab, QPoint(0, 0)).y(),
         )
-        self.assertEqual(self.window.card_tree.columnCount(), 3)
+        self.assertEqual(self.window.card_tree.columnCount(), 4)
         self.assertEqual(
-            [self.window.card_tree.horizontalHeaderItem(index).text() for index in range(3)],
-            ["Image", "Qty", "Pixels"],
+            [self.window.card_tree.horizontalHeaderItem(index).text() for index in range(4)],
+            ["Image", "Qty", "Pixels", "Upscaled"],
         )
         self.assertGreater(self.window.library_grid.iconSize().height(), 100)
         self.assertIsNot(self.window.canvas, self.window.export_canvas)
@@ -551,7 +551,11 @@ class DesktopAppTests(unittest.TestCase):
         )
         self.assertIs(
             self.window.library_preview_splitter.widget(0),
-            self.window.library_preview,
+            self.window.library_preview_container,
+        )
+        self.assertIs(
+            self.window.library_preview.parentWidget(),
+            self.window.library_preview_container,
         )
         self.assertEqual(
             self.window.library_preview_splitter.widget(1).objectName(),
@@ -618,6 +622,69 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(len(self.window.cards), 2)
         self.window.undo()
         self.assertEqual(len(self.window.cards), 3)
+
+    def test_arranger_selects_and_displays_upscale_per_card(self):
+        source = self.make_card("select-upscale.png")
+        original = self.window.card_library.add_manual_images([Path(source.path)])[0]
+        ultra_output = self.window.card_library.output_path_for(
+            original, 4, "ultrasharp"
+        )
+        span_output = self.window.card_library.output_path_for(
+            original, 4, "nomosuni-span"
+        )
+        ultra_output.parent.mkdir(parents=True, exist_ok=True)
+        for output, engine, color in (
+            (ultra_output, Engine.AI_ULTRASHARP, "blue"),
+            (span_output, Engine.AI_SPAN, "green"),
+        ):
+            metadata = PngInfo()
+            metadata.add_text(UPSCALE_ENGINE_METADATA_KEY, engine.value)
+            Image.new("RGB", (48, 64), color).save(output, pnginfo=metadata)
+
+        self.window._refresh_library_grid(original)
+        self.window.cards = [Card(str(original))]
+        self.window.refresh_cards()
+        selector = self.window.card_tree.cellWidget(0, 3)
+        self.assertEqual(selector.count(), 3)
+        self.assertEqual(selector.itemText(0), "Original")
+
+        selector.setCurrentIndex(selector.findData(str(ultra_output)))
+        self.assertEqual(self.window.cards[0].upscaled_path, str(ultra_output))
+        selector = self.window.card_tree.cellWidget(0, 3)
+        self.assertEqual(selector.currentText(), Engine.AI_ULTRASHARP.value)
+        self.window.send_library_to_arranger()
+        self.assertEqual(self.window.cards[0].upscaled_path, str(ultra_output))
+
+        selector.setCurrentIndex(selector.findData(str(span_output)))
+        self.assertEqual(self.window.cards[0].upscaled_path, str(span_output))
+        self.assertEqual(
+            self.window.card_tree.cellWidget(0, 3).currentText(),
+            Engine.AI_SPAN.value,
+        )
+
+        self.window.undo()
+        self.assertEqual(self.window.cards[0].upscaled_path, str(ultra_output))
+        self.window.redo()
+        self.assertEqual(self.window.cards[0].upscaled_path, str(span_output))
+
+        selector = self.window.card_tree.cellWidget(0, 3)
+        selector.setCurrentIndex(0)
+        self.assertIsNone(self.window.cards[0].upscaled_path)
+        new_output = self.window.card_library.output_path_for(
+            original, 4, "real-cugan-no-denoise"
+        )
+        metadata = PngInfo()
+        metadata.add_text(
+            UPSCALE_ENGINE_METADATA_KEY,
+            Engine.CUGAN_NO_DENOISE_4X.value,
+        )
+        Image.new("RGB", (48, 64), "purple").save(new_output, pnginfo=metadata)
+        self.window._refresh_arranged_upscale_options(original)
+        selector = self.window.card_tree.cellWidget(0, 3)
+        self.assertIsNone(selector.currentData())
+        self.assertNotEqual(selector.findData(str(new_output)), -1)
+        self.window.send_library_to_arranger()
+        self.assertIsNone(self.window.cards[0].upscaled_path)
 
     def test_right_click_preview_card_sets_copy_amount(self):
         self.window.cards = [self.make_card("first.png"), self.make_card("second.png", "blue")]
@@ -890,6 +957,47 @@ class DesktopAppTests(unittest.TestCase):
             QColor(244, 71, 136),
         )
         self.assertIn("Upscaled version available", item.toolTip())
+
+    def test_library_preview_cycles_through_original_and_upscaled_models(self):
+        source = self.make_card("preview-models.png", color="red", size=(12, 16))
+        original = self.window.card_library.add_manual_images([Path(source.path)])[0]
+        ultra_output = self.window.card_library.output_path_for(
+            original, 4, "ultrasharp"
+        )
+        span_output = self.window.card_library.output_path_for(
+            original, 2, "hfa2k-ludvae-span"
+        )
+        ultra_output.parent.mkdir(parents=True, exist_ok=True)
+        for output, engine, color in (
+            (ultra_output, Engine.AI_ULTRASHARP, "blue"),
+            (span_output, Engine.AI_SPAN_HFA2K_2X, "green"),
+        ):
+            metadata = PngInfo()
+            metadata.add_text(UPSCALE_ENGINE_METADATA_KEY, engine.value)
+            Image.new("RGB", (48, 64), color).save(output, pnginfo=metadata)
+
+        self.window._refresh_library_grid(original)
+        self.window.library_grid.setCurrentRow(0)
+        self.assertEqual(
+            self.window._library_preview_paths,
+            [original, ultra_output, span_output],
+        )
+        self.assertIn("Original", self.window.library_preview_indicator.text())
+        self.assertTrue(self.window.library_preview_next.isEnabled())
+        self.window.library_preview_next.click()
+        self.assertIn(Engine.AI_ULTRASHARP.value, self.window.library_preview_indicator.text())
+        self.window.library_preview_next.click()
+        self.assertIn(
+            Engine.AI_SPAN_HFA2K_2X.value,
+            self.window.library_preview_indicator.text(),
+        )
+        self.window.library_preview_next.click()
+        self.assertIn("Original", self.window.library_preview_indicator.text())
+        self.window.library_preview_previous.click()
+        self.assertIn(
+            Engine.AI_SPAN_HFA2K_2X.value,
+            self.window.library_preview_indicator.text(),
+        )
 
     def test_library_delete_selected_confirms_and_removes_both_versions(self):
         source = self.make_card("delete-card.png")

@@ -254,8 +254,8 @@ class UIMixin:
 
         from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidget
 
-        self.card_tree = QTableWidget(0, 3)
-        self.card_tree.setHorizontalHeaderLabels(("Image", "Qty", "Pixels"))
+        self.card_tree = QTableWidget(0, 4)
+        self.card_tree.setHorizontalHeaderLabels(("Image", "Qty", "Pixels", "Upscaled"))
         self.card_tree.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.card_tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.card_tree.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -264,6 +264,7 @@ class UIMixin:
         self.card_tree.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.card_tree.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.card_tree.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.card_tree.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         cards_layout.addWidget(self.card_tree, 1)
         self.card_menu = QMenu(self)
         for amount in range(1, 5):

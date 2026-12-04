@@ -376,7 +376,7 @@ class UpscalerWorkflowMixin:
                             outcome[1].name, outcome[2][0], outcome[2][1]
                         )
                     )
-                self._attach_upscale_to_arranged_cards(path, outcome[1])
+                self._refresh_arranged_upscale_options(path)
                 self._refresh_upscale_queue()
                 self._refresh_library_grid(self._current_library_path())
             elif event == "item_failed":
@@ -410,20 +410,13 @@ class UpscalerWorkflowMixin:
                 return
         self._refresh_upscale_elapsed()
 
-    def _attach_upscale_to_arranged_cards(self, source_path, output_path):
+    def _refresh_arranged_upscale_options(self, source_path):
         normalized = os.path.normcase(os.path.abspath(source_path))
-        matches = [
-            card
+        if any(
+            os.path.normcase(os.path.abspath(card.path)) == normalized
             for card in self.cards
-            if os.path.normcase(os.path.abspath(card.path)) == normalized
-            and card.upscaled_path != str(output_path)
-        ]
-        if not matches:
-            return
-        self.snapshot()
-        for card in matches:
-            card.upscaled_path = str(output_path)
-        self.refresh_cards()
+        ):
+            self.refresh_cards()
 
     def _refresh_upscale_elapsed(self):
         for row, path in enumerate(self._upscale_queue_paths):

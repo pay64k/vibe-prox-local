@@ -37,7 +37,7 @@ from .upscaler.card_library import (
     save_library_root,
 )
 from .upscaler.decklist import DeckCard, DeckListError, parse_decklist
-from .upscaler.image_engine import SUPPORTED_SUFFIXES
+from .upscaler.image_engine import SUPPORTED_SUFFIXES, UPSCALE_ENGINE_METADATA_KEY
 from .upscaler.limitless_import import CardImageFetchError
 
 
@@ -169,7 +169,36 @@ class LibraryWorkflowMixin:
         self.library_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.library_preview.setMinimumSize(220, 180)
         self.library_preview.setObjectName("ImagePreview")
-        self.library_preview_splitter.addWidget(self.library_preview)
+        self._library_preview_paths = []
+        self._library_preview_index = 0
+        self.library_preview_container = QWidget()
+        preview_layout = QVBoxLayout(self.library_preview_container)
+        preview_layout.setContentsMargins(0, 0, 0, 0)
+        preview_layout.setSpacing(6)
+        preview_layout.addWidget(self.library_preview, 1)
+        preview_navigation = QHBoxLayout()
+        preview_navigation.setContentsMargins(0, 0, 0, 0)
+        self.library_preview_previous = QPushButton("←")
+        self.library_preview_previous.setToolTip("Show previous image")
+        self.library_preview_previous.setAccessibleName("Previous library preview")
+        self.library_preview_previous.setEnabled(False)
+        self.library_preview_previous.clicked.connect(
+            lambda: self._step_library_preview(-1)
+        )
+        preview_navigation.addWidget(self.library_preview_previous)
+        self.library_preview_indicator = QLabel("Original")
+        self.library_preview_indicator.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        preview_navigation.addWidget(self.library_preview_indicator, 1)
+        self.library_preview_next = QPushButton("→")
+        self.library_preview_next.setToolTip("Show next image")
+        self.library_preview_next.setAccessibleName("Next library preview")
+        self.library_preview_next.setEnabled(False)
+        self.library_preview_next.clicked.connect(
+            lambda: self._step_library_preview(1)
+        )
+        preview_navigation.addWidget(self.library_preview_next)
+        preview_layout.addLayout(preview_navigation)
+        self.library_preview_splitter.addWidget(self.library_preview_container)
 
         details_content = QFrame(objectName="LibraryDetails")
         details_content_layout = QVBoxLayout(details_content)
@@ -402,12 +431,63 @@ class LibraryWorkflowMixin:
         value = item.data(Qt.ItemDataRole.UserRole) if item else None
         return Path(value) if value else None
 
+    def _set_library_preview_paths(self, source_path):
+        self._library_preview_paths = [source_path]
+        self._library_preview_paths.extend(
+            self.card_library.upscaled_paths_for(source_path)
+        )
+        self._library_preview_index = 0
+        self._update_library_preview()
+
+    def _step_library_preview(self, step):
+        if len(self._library_preview_paths) < 2:
+            return
+        self._library_preview_index = (
+            self._library_preview_index + step
+        ) % len(self._library_preview_paths)
+        self._update_library_preview()
+
+    def _update_library_preview(self):
+        count = len(self._library_preview_paths)
+        if not count:
+            self.library_preview.set_source_pixmap(QPixmap())
+            self.library_preview.setText("Select an image to inspect it")
+            self.library_preview_indicator.setText("—")
+            self.library_preview_previous.setEnabled(False)
+            self.library_preview_next.setEnabled(False)
+            return
+
+        path = self._library_preview_paths[self._library_preview_index]
+        pixmap = QPixmap(str(path))
+        if pixmap.isNull():
+            self.library_preview.set_source_pixmap(QPixmap())
+            self.library_preview.setText("Preview unavailable")
+            label = path.stem
+        else:
+            self.library_preview.setText("")
+            self.library_preview.set_source_pixmap(pixmap)
+            if self._library_preview_index == 0:
+                label = "Original"
+            else:
+                try:
+                    with Image.open(path) as image:
+                        label = image.info.get(UPSCALE_ENGINE_METADATA_KEY, path.stem)
+                except OSError:
+                    label = path.stem
+        self.library_preview_indicator.setText(
+            "{} · {} of {}".format(label, self._library_preview_index + 1, count)
+        )
+        can_navigate = count > 1
+        self.library_preview_previous.setEnabled(can_navigate)
+        self.library_preview_next.setEnabled(can_navigate)
+
     def _show_library_details(self, item, _previous_item):
         value = item.data(Qt.ItemDataRole.UserRole) if item else None
         path = Path(value) if value else None
         if path is None:
-            self.library_preview.set_source_pixmap(QPixmap())
-            self.library_preview.setText("Select an image to inspect it")
+            self._library_preview_paths = []
+            self._library_preview_index = 0
+            self._update_library_preview()
             self.library_detail_name.setText("No image selected")
             for field in (
                 self.library_detail_category,
@@ -425,12 +505,7 @@ class LibraryWorkflowMixin:
             self.library_send_arranger.setEnabled(False)
             return
 
-        pixmap = QPixmap(str(path))
-        if not pixmap.isNull():
-            self.library_preview.set_source_pixmap(pixmap)
-        else:
-            self.library_preview.set_source_pixmap(QPixmap())
-            self.library_preview.setText("Preview unavailable")
+        self._set_library_preview_paths(path)
         self.library_detail_name.setText(path.name)
         try:
             with Image.open(path) as image:
@@ -583,31 +658,25 @@ class LibraryWorkflowMixin:
             return
 
         existing = {
-            os.path.normcase(os.path.abspath(card.path)): card for card in self.cards
+            os.path.normcase(os.path.abspath(card.path)) for card in self.cards
         }
         additions = []
-        updates = []
         for path in paths:
             normalized = os.path.normcase(os.path.abspath(path))
+            if normalized in existing:
+                continue
             output = self.card_library.existing_upscaled_path_for(path)
             upscaled_path = str(output) if output is not None else None
-            if normalized in existing:
-                card = existing[normalized]
-                if upscaled_path and card.upscaled_path != upscaled_path:
-                    updates.append((card, upscaled_path))
-                continue
             quantity = self._library_quantity_by_path.get(normalized, 1)
             additions.append(Card(str(path), quantity, upscaled_path))
 
-        if additions or updates:
+        if additions:
             self.snapshot()
-            for card, upscaled_path in updates:
-                card.upscaled_path = upscaled_path
             self.cards.extend(additions)
             self.refresh_cards()
             self.workflow_tabs.setCurrentIndex(2)
             self.library_status.setText(
-                "{} image(s) sent to arranger.".format(len(additions) + len(updates))
+                "{} image(s) sent to arranger.".format(len(additions))
             )
         else:
             self.library_status.setText("The selected images are already in the arranger.")

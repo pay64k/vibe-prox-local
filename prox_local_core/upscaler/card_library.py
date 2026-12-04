@@ -30,6 +30,17 @@ def _legacy_library_config_path() -> Path:
 
 LIBRARY_CONFIG = _library_config_path()
 LIBRARY_CATEGORIES = ("Limitless", "Other")
+UPSCALED_OUTPUTS = (
+    (4, None),
+    (4, "ultrasharp"),
+    (4, "nomosuni-span"),
+    (4, "real-cugan-conservative"),
+    (4, "real-cugan-no-denoise"),
+    (2, "hfa2k-ludvae-span"),
+    (2, "real-cugan-conservative"),
+    (2, "real-cugan-no-denoise"),
+    (2, None),
+)
 
 
 class CardLibrary:
@@ -104,20 +115,29 @@ class CardLibrary:
             suffix += f"_{variant}"
         return self.output_directory_for(source) / f"{source.stem}{suffix}.png"
 
-    def existing_upscaled_path_for(self, source: Path) -> Path | None:
-        variants = (
-            None,
-            "ultrasharp",
-            "nomosuni-span",
-            "hfa2k-ludvae-span",
-            "real-cugan-conservative",
-            "real-cugan-no-denoise",
+    def _upscaled_output_paths(self, source: Path) -> tuple[tuple[int, Path], ...]:
+        directory = self.output_directory_for(source)
+        paths = []
+        for scale_factor, variant in UPSCALED_OUTPUTS:
+            suffix = f"_{scale_factor}x"
+            if variant:
+                suffix += f"_{variant}"
+            paths.append((scale_factor, directory / f"{source.stem}{suffix}.png"))
+        return tuple(paths)
+
+    def upscaled_paths_for(self, source: Path) -> tuple[Path, ...]:
+        return tuple(
+            output
+            for _scale_factor, output in self._upscaled_output_paths(source)
+            if output.is_file()
         )
+
+    def existing_upscaled_path_for(self, source: Path) -> Path | None:
+        candidates = self._upscaled_output_paths(source)
         for scale_factor in (4, 2):
             outputs = []
-            for variant in variants:
-                output = self.output_path_for(source, scale_factor, variant)
-                if output.is_file():
+            for output_scale, output in candidates:
+                if output_scale == scale_factor and output.is_file():
                     outputs.append(output)
             if outputs:
                 return max(outputs, key=lambda output: output.stat().st_mtime_ns)
@@ -131,22 +151,11 @@ class CardLibrary:
     ) -> bool:
         if scale_factor is not None:
             return self.output_path_for(source, scale_factor, variant).is_file()
-        return self.existing_upscaled_path_for(source) is not None
+        return bool(self.upscaled_paths_for(source))
 
     def remove_upscaled(self, source: Path) -> bool:
         removed = False
-        for scale_factor, variant in (
-            (4, None),
-            (4, "ultrasharp"),
-            (4, "nomosuni-span"),
-            (2, "hfa2k-ludvae-span"),
-            (4, "real-cugan-conservative"),
-            (4, "real-cugan-no-denoise"),
-            (2, "real-cugan-conservative"),
-            (2, "real-cugan-no-denoise"),
-            (2, None),
-        ):
-            output = self.output_path_for(source, scale_factor, variant)
+        for _scale_factor, output in self._upscaled_output_paths(source):
             if output.exists() or output.is_symlink():
                 output.unlink()
                 removed = True
