@@ -34,8 +34,12 @@ from .upscaler.cpu_runtime import (
 )
 from .upscaler.image_engine import (
     AI_MODELS,
-    SCALE_FACTOR,
+    REAL_CUGAN_MODELS,
+    REAL_CUGAN_OUTPUT_VARIANTS,
+    SPANDREL_MODELS,
+    SPANDREL_OUTPUT_VARIANTS,
     Engine,
+    scale_factor_for_engine,
     upscale_file,
 )
 
@@ -99,7 +103,7 @@ class UpscalerWorkflowMixin:
         self.upscale_engine.currentTextChanged.connect(self._update_upscale_engine_hint)
 
         controls_layout.addWidget(QLabel("CPU AI RUNTIME", objectName="Eyebrow"))
-        self.install_ai_button = QPushButton("Install CPU AI (~220 MB)")
+        self.install_ai_button = QPushButton("Install CPU AI (~345 MB)")
         self.install_ai_button.clicked.connect(self.install_upscale_ai)
         controls_layout.addWidget(self.install_ai_button)
         self.ai_install_status = self._status_label("", "Upscaler")
@@ -233,11 +237,15 @@ class UpscalerWorkflowMixin:
         except ValueError:
             QMessageBox.critical(self, "Invalid engine", "Choose a supported upscaling engine.")
             return
-        if engine in AI_MODELS and not is_runtime_installed():
+        if (
+            engine in AI_MODELS
+            or engine in REAL_CUGAN_MODELS
+            or engine in SPANDREL_MODELS
+        ) and not is_runtime_installed():
             QMessageBox.warning(
                 self,
                 "CPU AI is not installed",
-                "Install the local Real-ESRGAN runtime before choosing an AI engine.",
+                "Install the local CPU AI runtime before choosing an AI engine.",
             )
             return
 
@@ -267,11 +275,12 @@ class UpscalerWorkflowMixin:
         completed = 0
         cancelled = False
         ai_session = None
-        if engine in AI_MODELS:
+        if engine in AI_MODELS or engine in SPANDREL_MODELS:
             self._upscale_events.put(("status", "Loading CPU AI model…"))
             try:
+                model_name = AI_MODELS.get(engine) or SPANDREL_MODELS[engine]
                 ai_session = AIInferenceSession(
-                    AI_MODELS[engine],
+                    model_name,
                     cancel_event=self._upscale_cancel,
                 )
             except OperationCancelled:
@@ -291,11 +300,15 @@ class UpscalerWorkflowMixin:
                 started = time.monotonic()
                 self._upscale_events.put(("item_start", (path, index, len(paths), started)))
                 try:
-                    if library.contains_upscaled(path):
-                        output_path = library.output_path_for(path)
+                    scale_factor = scale_factor_for_engine(engine)
+                    variant = REAL_CUGAN_OUTPUT_VARIANTS.get(engine) or SPANDREL_OUTPUT_VARIANTS.get(
+                        engine
+                    )
+                    if library.contains_upscaled(path, scale_factor, variant):
+                        output_path = library.output_path_for(path, scale_factor, variant)
                         outcome = ("skipped", output_path)
                     else:
-                        output_path = library.output_path_for(path)
+                        output_path = library.output_path_for(path, scale_factor, variant)
                         output_path.parent.mkdir(parents=True, exist_ok=True)
                         original_size = upscale_file(
                             path,
@@ -305,8 +318,8 @@ class UpscalerWorkflowMixin:
                             ai_session=ai_session,
                         )
                         output_size = (
-                            original_size[0] * SCALE_FACTOR,
-                            original_size[1] * SCALE_FACTOR,
+                            original_size[0] * scale_factor,
+                            original_size[1] * scale_factor,
                         )
                         outcome = ("done", output_path, output_size)
                 except OperationCancelled:
@@ -457,6 +470,28 @@ class UpscalerWorkflowMixin:
             Engine.PIXEL_ART.value: "Nearest-neighbor enlargement preserves hard pixel edges.",
             Engine.AI_GENERAL.value: "Real-ESRGAN general model; AI may alter fine text and details.",
             Engine.AI_ANIME.value: "Anime-tuned Real-ESRGAN model; inspect output before printing.",
+            Engine.AI_ULTRASHARP.value: (
+                "UltraSharp 4× model; tuned for detail and JPEG-artifact removal."
+            ),
+            Engine.AI_SPAN.value: (
+                "NomosUni SPAN 4× model; a fast general-purpose model trained on varied "
+                "resizing and JPEG degradation."
+            ),
+            Engine.AI_SPAN_HFA2K_2X.value: (
+                "HFA2k LUDVAE SPAN 2× model; anime-focused with realistic image degradations."
+            ),
+            Engine.CUGAN_CONSERVATIVE_2X.value: (
+                "Real-CUGAN conservative 2× model; emphasizes preserving texture and style."
+            ),
+            Engine.CUGAN_NO_DENOISE_2X.value: (
+                "Real-CUGAN no-denoise 2× model; best for cleaner originals."
+            ),
+            Engine.CUGAN_CONSERVATIVE_4X.value: (
+                "Real-CUGAN conservative 4× model; emphasizes preserving texture and style."
+            ),
+            Engine.CUGAN_NO_DENOISE_4X.value: (
+                "Real-CUGAN no-denoise 4× model; best for cleaner originals."
+            ),
         }
         self.upscale_engine_hint.setText(descriptions.get(value, "Choose an image engine."))
 
@@ -464,13 +499,14 @@ class UpscalerWorkflowMixin:
         installed = is_runtime_installed()
         if hasattr(self, "install_ai_button"):
             self.install_ai_button.setText(
-                "CPU AI installed" if installed else "Install CPU AI (~220 MB)"
+                "CPU AI installed" if installed else "Install CPU AI (~345 MB)"
             )
             self.install_ai_button.setEnabled(not installed and not self._upscale_worker_is_running())
             self.ai_install_status.setText(
-                "Real-ESRGAN is ready for local CPU inference."
+                "Real-ESRGAN, Real-CUGAN, UltraSharp, and SPAN are ready for local CPU inference."
                 if installed
-                else "Installs a local CPU-only PyTorch runtime and official x4 models."
+                else "Installs local CPU runtimes and the Real-ESRGAN, Real-CUGAN, UltraSharp, "
+                "and SPAN models."
             )
 
     def install_upscale_ai(self):
@@ -480,8 +516,8 @@ class UpscalerWorkflowMixin:
         if QMessageBox.question(
             self,
             "Install CPU AI engine",
-            "Install a CPU-only PyTorch runtime and download the official Real-ESRGAN models "
-            "(about 220 MB)? Files stay local; inference uses your CPU.",
+            "Install local CPU runtimes and download the Real-ESRGAN, Real-CUGAN, UltraSharp, "
+            "and SPAN models (about 345 MB)? Files stay local; inference uses your CPU.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         ) != QMessageBox.StandardButton.Yes:

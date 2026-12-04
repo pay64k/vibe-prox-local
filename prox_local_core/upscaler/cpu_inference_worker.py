@@ -1,4 +1,4 @@
-"""Command-line worker for CPU Real-ESRGAN inference."""
+"""Command-line worker for local CPU image-upscaling inference."""
 
 from __future__ import annotations
 
@@ -7,6 +7,13 @@ import os
 import sys
 from pathlib import Path
 from typing import Any
+
+
+SPANDREL_MODEL_NAMES = {
+    "ultrasharp-4x",
+    "nomosuni-span-4x",
+    "hfa2k-ludvae-span-2x",
+}
 
 
 def _build_model(block_count: int) -> Any:
@@ -72,11 +79,26 @@ def _build_model(block_count: int) -> Any:
     return RRDBNet()
 
 
-def _load_model(model_name: str, weights_path: Path, block_count: int) -> Any:
+def _load_model(model_name: str, weights_path: Path, model_config: int) -> tuple[Any, int]:
     import torch
 
     torch.set_num_threads(max(1, min(4, os.cpu_count() or 1)))
-    model = _build_model(block_count)
+    if model_name in SPANDREL_MODEL_NAMES:
+        from spandrel import ImageModelDescriptor, ModelLoader
+
+        model = ModelLoader().load_from_file(str(weights_path))
+        if not isinstance(model, ImageModelDescriptor):
+            raise ValueError(f"{model_name} checkpoint is not an image-to-image model.")
+        if model_config not in (2, 4):
+            raise ValueError(f"{model_name} has an invalid expected scale.")
+        expected_scale = model_config
+        if model.scale != expected_scale:
+            raise ValueError(f"{model_name} must be a {expected_scale}× model.")
+        model.eval()
+        model.to(device=torch.device("cpu"), dtype=torch.float32)
+        return model, int(model.scale)
+
+    model = _build_model(model_config)
     checkpoint = torch.load(weights_path, map_location="cpu", weights_only=True)
     parameters = checkpoint.get("params_ema", checkpoint.get("params"))
     if parameters is None:
@@ -84,10 +106,16 @@ def _load_model(model_name: str, weights_path: Path, block_count: int) -> Any:
     model.load_state_dict(parameters, strict=True)
     model.eval()
     model.to(torch.device("cpu"))
-    return model
+    return model, 4
 
 
-def _upscale_image(model: Any, input_path: Path, output_path: Path) -> None:
+def _upscale_image(
+    model: Any,
+    input_path: Path,
+    output_path: Path,
+    scale_factor: int,
+    tile_padding: int,
+) -> None:
     import numpy as np
     import torch
     from PIL import Image
@@ -98,9 +126,8 @@ def _upscale_image(model: Any, input_path: Path, output_path: Path) -> None:
 
     height, width = source.shape[:2]
     input_tensor = torch.from_numpy(source).permute(2, 0, 1).unsqueeze(0).float().div_(255)
-    result = np.empty((height * 4, width * 4, 3), dtype=np.uint8)
+    result = np.empty((height * scale_factor, width * scale_factor, 3), dtype=np.uint8)
     tile_size = 128
-    tile_padding = 10
 
     with torch.inference_mode():
         for top in range(0, height, tile_size):
@@ -119,11 +146,14 @@ def _upscale_image(model: Any, input_path: Path, output_path: Path) -> None:
                 ]
                 output_tile = model(tile)[0].clamp_(0, 1).mul_(255).round().byte()
                 output_array = output_tile.permute(1, 2, 0).contiguous().numpy()
-                crop_top = (top - padded_top) * 4
-                crop_left = (left - padded_left) * 4
-                crop_bottom = crop_top + (bottom - top) * 4
-                crop_right = crop_left + (right - left) * 4
-                result[top * 4:bottom * 4, left * 4:right * 4] = output_array[
+                crop_top = (top - padded_top) * scale_factor
+                crop_left = (left - padded_left) * scale_factor
+                crop_bottom = crop_top + (bottom - top) * scale_factor
+                crop_right = crop_left + (right - left) * scale_factor
+                result[
+                    top * scale_factor:bottom * scale_factor,
+                    left * scale_factor:right * scale_factor,
+                ] = output_array[
                     crop_top:crop_bottom,
                     crop_left:crop_right,
                 ]
@@ -133,12 +163,12 @@ def _upscale_image(model: Any, input_path: Path, output_path: Path) -> None:
 
 def main() -> int:
     if len(sys.argv) != 4:
-        raise SystemExit("Expected model name, weight path, and residual-block count.")
+        raise SystemExit("Expected model name, weight path, and model configuration.")
     model_name = sys.argv[1]
     weights_path = Path(sys.argv[2])
     try:
-        block_count = int(sys.argv[3])
-        model = _load_model(model_name, weights_path, block_count)
+        model_config = int(sys.argv[3])
+        model, scale_factor = _load_model(model_name, weights_path, model_config)
     except (OSError, RuntimeError, ValueError, KeyError) as error:
         print(json.dumps({"ready": False, "error": str(error)}), flush=True)
         return 1
@@ -151,7 +181,8 @@ def main() -> int:
                 break
             input_path = Path(request["input"])
             output_path = Path(request["output"])
-            _upscale_image(model, input_path, output_path)
+            tile_padding = 32 if model_name in SPANDREL_MODEL_NAMES else 10
+            _upscale_image(model, input_path, output_path, scale_factor, tile_padding)
         except (OSError, RuntimeError, ValueError, KeyError, TypeError) as error:
             print(json.dumps({"ok": False, "error": str(error)}), flush=True)
         else:

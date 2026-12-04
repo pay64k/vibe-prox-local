@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+import zipfile
 from pathlib import Path
 from typing import Callable
 
@@ -23,10 +24,12 @@ SCALE_FACTOR = 4
 TORCH_VERSION = "2.15.0"
 NUMPY_VERSION = "2.5.5"
 PILLOW_VERSION = "12.3.0"
+SPANDREL_VERSION = "0.4.2"
 INSTALLER_PACKAGES = (
     f"torch=={TORCH_VERSION}",
     f"numpy=={NUMPY_VERSION}",
     f"Pillow=={PILLOW_VERSION}",
+    f"spandrel=={SPANDREL_VERSION}",
 )
 WEIGHTS = {
     "realesrgan-x4plus": (
@@ -44,7 +47,59 @@ WEIGHTS = {
         6,
     ),
 }
-TOTAL_WEIGHT_BYTES = sum(item[2] for item in WEIGHTS.values())
+SPANDREL_WEIGHTS = {
+    "ultrasharp-4x": (
+        "4x-UltraSharp.pth",
+        "https://huggingface.co/lokCX/4x-Ultrasharp/resolve/"
+        "1856559b50de25116a7c07261177dd128f1f5664/4x-UltraSharp.pth",
+        66_961_958,
+        "a5812231fc936b42af08a5edba784195495d303d5b3248c24489ef0c4021fe01",
+        4,
+    ),
+    "nomosuni-span-4x": (
+        "4xNomosUni_span_multijpg.safetensors",
+        "https://huggingface.co/Phips/4xNomosUni_span_multijpg/resolve/"
+        "eb7c9845fb088203dcc9b5d94735c2a5f6b6213a/"
+        "4xNomosUni_span_multijpg.safetensors",
+        4_492_232,
+        "3bedff643a1ba51b12e0174ebca62649a930ae3e7b0868be9706d8659d4d32a2",
+        4,
+    ),
+    "hfa2k-ludvae-span-2x": (
+        "2xHFA2k_LUDVAE_SPAN.safetensors",
+        "https://huggingface.co/Phips/2xHFA2k_LUDVAE_SPAN/resolve/"
+        "461170ed8910e7a133fdbce69465b38909b7b664/"
+        "2xHFA2k_LUDVAE_SPAN.safetensors",
+        4_461_056,
+        "457bca87dd84de0726e8f7a2e04a976c73530c23be0f63ad859b4cff48e9c298",
+        2,
+    ),
+}
+REAL_CUGAN_ARCHIVE_URL = (
+    "https://github.com/nihui/realcugan-ncnn-vulkan/releases/download/20220728/"
+    "realcugan-ncnn-vulkan-20220728-windows.zip"
+)
+REAL_CUGAN_ARCHIVE_SIZE = 45_977_449
+REAL_CUGAN_ARCHIVE_SHA256 = "c6e08d46c11704b1e3a1ada9ddd591cb5005f52f132136c8633ba25def400e01"
+REAL_CUGAN_ARCHIVE_PREFIX = "realcugan-ncnn-vulkan-20220728-windows"
+REAL_CUGAN_FILES = (
+    "LICENSE",
+    "vcomp140.dll",
+    "realcugan-ncnn-vulkan.exe",
+    "models-se/up2x-conservative.bin",
+    "models-se/up2x-conservative.param",
+    "models-se/up2x-no-denoise.bin",
+    "models-se/up2x-no-denoise.param",
+    "models-se/up4x-conservative.bin",
+    "models-se/up4x-conservative.param",
+    "models-se/up4x-no-denoise.bin",
+    "models-se/up4x-no-denoise.param",
+)
+TOTAL_DOWNLOAD_BYTES = (
+    sum(item[2] for item in WEIGHTS.values())
+    + REAL_CUGAN_ARCHIVE_SIZE
+    + sum(item[2] for item in SPANDREL_WEIGHTS.values())
+)
 MAX_WEIGHT_DOWNLOAD = 100 * 1024 * 1024
 PROGRESS_CALLBACK = Callable[[int], None]
 
@@ -66,16 +121,50 @@ def runtime_directory() -> Path:
     root = Path(local_app_data) if local_app_data else Path.home() / "AppData" / "Local"
     current = root / "ProxLocal" / "ai" / f"torch-cpu-{TORCH_VERSION}"
     legacy = root / "CardSharp" / "ai" / f"torch-cpu-{TORCH_VERSION}"
-    if _runtime_files_present(legacy):
+    if _esrgan_environment_present(legacy):
         return legacy
     return current
 
 
-def _runtime_files_present(root: Path) -> bool:
+def _esrgan_environment_present(root: Path) -> bool:
     return (
         (root / "runtime.ready").is_file()
         and runtime_python(root).is_file()
+    )
+
+
+def _spandrel_environment_present(root: Path) -> bool:
+    marker = root / "runtime.ready"
+    if not marker.is_file() or not runtime_python(root).is_file():
+        return False
+    try:
+        return f"spandrel={SPANDREL_VERSION}" in marker.read_text(encoding="ascii")
+    except (OSError, UnicodeError):
+        return False
+
+
+def _realcugan_directory(root: Path) -> Path:
+    return root / "realcugan"
+
+
+def _realcugan_files_present(root: Path) -> bool:
+    realcugan = _realcugan_directory(root)
+    return (
+        (realcugan / "realcugan-ncnn-vulkan.exe").is_file()
+        and (realcugan / "vcomp140.dll").is_file()
+        and all((realcugan / filename).is_file() for filename in REAL_CUGAN_FILES[3:])
+    )
+
+
+def _runtime_files_present(root: Path) -> bool:
+    return (
+        _spandrel_environment_present(root)
         and all((root / "models" / spec[0]).is_file() for spec in WEIGHTS.values())
+        and all(
+            (root / "models" / spec[0]).is_file()
+            for spec in SPANDREL_WEIGHTS.values()
+        )
+        and _realcugan_files_present(root)
     )
 
 
@@ -107,55 +196,59 @@ def install_runtime(
 
     try:
         target.mkdir(parents=True, exist_ok=True)
-        if progress:
-            progress(3)
-        if base_python:
-            base_command = [base_python]
-        elif getattr(sys, "frozen", False):
-            launcher = shutil.which("py")
-            if not launcher:
-                raise AIInstallError(
-                    "Installing CPU AI from the packaged app requires the Windows "
-                    "Python launcher and Python 3.11–3.15."
-                )
-            base_command = [
-                launcher,
-                f"-{sys.version_info.major}.{sys.version_info.minor}",
-            ]
-        else:
-            base_command = [sys.executable]
-        _run_setup_command(
-            base_command
-            + [
-                "-m", "venv",
-                str(target / "venv"),
-            ],
-            target,
-            "Could not create the isolated CPU AI environment",
-            progress=lambda value: progress(value) if progress else None,
-            progress_start=3,
-            progress_end=8,
-            cancel_event=cancel_event,
-        )
-        if progress:
-            progress(8)
-        _run_setup_command(
-            [
-                str(runtime_python(target)),
-                "-m", "pip",
-                "install",
-                "--disable-pip-version-check",
-                "--no-cache-dir",
-                "--only-binary=:all:",
-                *INSTALLER_PACKAGES,
-            ],
-            target,
-            "Could not install the CPU AI libraries",
-            progress=lambda value: progress(value) if progress else None,
-            progress_start=8,
-            progress_end=72,
-            cancel_event=cancel_event,
-        )
+        if not runtime_python(target).is_file():
+            if progress:
+                progress(3)
+            if base_python:
+                base_command = [base_python]
+            elif getattr(sys, "frozen", False):
+                launcher = shutil.which("py")
+                if not launcher:
+                    raise AIInstallError(
+                        "Installing CPU AI from the packaged app requires the Windows "
+                        "Python launcher and Python 3.11–3.15."
+                    )
+                base_command = [
+                    launcher,
+                    f"-{sys.version_info.major}.{sys.version_info.minor}",
+                ]
+            else:
+                base_command = [sys.executable]
+            _run_setup_command(
+                base_command
+                + [
+                    "-m", "venv",
+                    str(target / "venv"),
+                ],
+                target,
+                "Could not create the isolated CPU AI environment",
+                progress=lambda value: progress(value) if progress else None,
+                progress_start=3,
+                progress_end=8,
+                cancel_event=cancel_event,
+            )
+        if not _spandrel_environment_present(target):
+            if progress:
+                progress(8)
+            _run_setup_command(
+                [
+                    str(runtime_python(target)),
+                    "-m", "pip",
+                    "install",
+                    "--disable-pip-version-check",
+                    "--no-cache-dir",
+                    "--only-binary=:all:",
+                    *INSTALLER_PACKAGES,
+                ],
+                target,
+                "Could not install the CPU AI libraries",
+                progress=lambda value: progress(value) if progress else None,
+                progress_start=8,
+                progress_end=72,
+                cancel_event=cancel_event,
+            )
+        elif progress:
+            progress(72)
     except OperationCancelled:
         raise
     except AIInstallError:
@@ -180,7 +273,59 @@ def install_runtime(
                 expected_size,
                 expected_hash,
                 cancel_event,
-                lambda count: progress(72 + min(26, (downloaded + count) * 26 // TOTAL_WEIGHT_BYTES))
+                lambda count: progress(
+                    72 + min(26, (downloaded + count) * 26 // TOTAL_DOWNLOAD_BYTES)
+                )
+                if progress else None,
+            )
+        except OperationCancelled:
+            raise
+        except (AIInstallError, OSError) as error:
+            raise AIInstallError(f"Could not install the {model_name} AI model: {error}") from error
+        downloaded += expected_size
+
+    if not _realcugan_files_present(target):
+        archive_path = target / "realcugan-ncnn-vulkan-20220728-windows.zip"
+        try:
+            _download_weight(
+                REAL_CUGAN_ARCHIVE_URL,
+                archive_path,
+                REAL_CUGAN_ARCHIVE_SIZE,
+                REAL_CUGAN_ARCHIVE_SHA256,
+                cancel_event,
+                lambda count: progress(
+                    72 + min(26, (downloaded + count) * 26 // TOTAL_DOWNLOAD_BYTES)
+                )
+                if progress else None,
+            )
+            _extract_realcugan_bundle(archive_path, target, cancel_event)
+            downloaded += REAL_CUGAN_ARCHIVE_SIZE
+        except OperationCancelled:
+            raise
+        except (AIInstallError, OSError, zipfile.BadZipFile, KeyError) as error:
+            raise AIInstallError(f"Could not install the Real-CUGAN CPU engine: {error}") from error
+        finally:
+            archive_path.unlink(missing_ok=True)
+    else:
+        downloaded += REAL_CUGAN_ARCHIVE_SIZE
+
+    for model_name, (filename, url, expected_size, expected_hash, _scale) in SPANDREL_WEIGHTS.items():
+        if cancel_event and cancel_event.is_set():
+            raise OperationCancelled()
+        path = model_dir / filename
+        if path.is_file() and _matches_file(path, expected_size, expected_hash):
+            downloaded += expected_size
+            continue
+        try:
+            _download_weight(
+                url,
+                path,
+                expected_size,
+                expected_hash,
+                cancel_event,
+                lambda count: progress(
+                    72 + min(26, (downloaded + count) * 26 // TOTAL_DOWNLOAD_BYTES)
+                )
                 if progress else None,
             )
         except OperationCancelled:
@@ -192,10 +337,44 @@ def install_runtime(
     if cancel_event and cancel_event.is_set():
         raise OperationCancelled()
     marker = target / "runtime.ready"
-    marker.write_text(f"torch={TORCH_VERSION}\nbackend=cpu\n", encoding="ascii")
+    marker.write_text(
+        f"torch={TORCH_VERSION}\nbackend=cpu\nspandrel={SPANDREL_VERSION}\n",
+        encoding="ascii",
+    )
     if progress:
         progress(100)
     return target
+
+
+def _extract_realcugan_bundle(
+    archive_path: Path,
+    target: Path,
+    cancel_event: threading.Event | None,
+) -> None:
+    destination = _realcugan_directory(target)
+    try:
+        with zipfile.ZipFile(archive_path) as archive:
+            for relative_path in REAL_CUGAN_FILES:
+                if cancel_event and cancel_event.is_set():
+                    raise OperationCancelled()
+                member_path = f"{REAL_CUGAN_ARCHIVE_PREFIX}/{relative_path}"
+                with archive.open(member_path) as source:
+                    output_path = destination / relative_path
+                    output_path.parent.mkdir(parents=True, exist_ok=True)
+                    temporary_path = output_path.with_name(output_path.name + ".part")
+                    try:
+                        with temporary_path.open("wb") as output:
+                            shutil.copyfileobj(source, output)
+                        temporary_path.replace(output_path)
+                    finally:
+                        temporary_path.unlink(missing_ok=True)
+    except OperationCancelled:
+        raise
+    except (OSError, RuntimeError, zipfile.BadZipFile, KeyError) as error:
+        raise AIInstallError(f"Could not extract the Real-CUGAN CPU engine: {error}") from error
+
+    if not _realcugan_files_present(target):
+        raise AIInstallError("The Real-CUGAN CPU engine is missing required model files.")
 
 
 def _run_setup_command(
@@ -276,7 +455,7 @@ def _download_weight(
                         break
                     downloaded += len(chunk)
                     if downloaded > MAX_WEIGHT_DOWNLOAD or downloaded > expected_size:
-                        raise AIInstallError("The model download exceeded its expected size.")
+                        raise AIInstallError("The AI download exceeded its expected size.")
                     file.write(chunk)
                     digest.update(chunk)
                     if progress:
@@ -290,8 +469,91 @@ def _download_weight(
 
     if downloaded != expected_size or digest.hexdigest() != expected_hash:
         temporary_path.unlink(missing_ok=True)
-        raise AIInstallError("The downloaded model failed its size or SHA-256 verification.")
+        raise AIInstallError("The downloaded AI file failed its size or SHA-256 verification.")
     temporary_path.replace(output_path)
+
+
+def upscale_with_real_cugan(
+    source: Image.Image,
+    scale_factor: int,
+    noise_level: int,
+    cancel_event: threading.Event | None = None,
+    directory: Path | None = None,
+) -> Image.Image:
+    if scale_factor not in (2, 4) or noise_level not in (-1, 0):
+        raise ValueError("Unsupported Real-CUGAN model configuration.")
+    root = directory or runtime_directory()
+    if not _realcugan_files_present(root):
+        raise AIEngineError(
+            "The Real-CUGAN CPU runtime is not installed. Use “Install CPU AI” in settings."
+        )
+
+    with tempfile.TemporaryDirectory(prefix="prox-local-realcugan-") as directory_name:
+        temporary_directory = Path(directory_name)
+        input_path = temporary_directory / "input.png"
+        output_path = temporary_directory / "output.png"
+        log_path = temporary_directory / "worker.log"
+        oriented = ImageOps.exif_transpose(source)
+        oriented.save(input_path, format="PNG")
+        command = [
+            str(_realcugan_directory(root) / "realcugan-ncnn-vulkan.exe"),
+            "-i", str(input_path),
+            "-o", str(output_path),
+            "-n", str(noise_level),
+            "-s", str(scale_factor),
+            "-m", str(_realcugan_directory(root) / "models-se"),
+            "-g", "-1",
+            "-j", "1:1:1",
+            "-t", "400",
+            "-c", "3",
+            "-f", "png",
+        ]
+        try:
+            with log_path.open("w", encoding="utf-8", errors="replace") as log_file:
+                process = subprocess.Popen(
+                    command,
+                    cwd=_realcugan_directory(root),
+                    stdin=subprocess.DEVNULL,
+                    stdout=log_file,
+                    stderr=subprocess.STDOUT,
+                    shell=False,
+                )
+                while process.poll() is None:
+                    if cancel_event and cancel_event.is_set():
+                        process.terminate()
+                        try:
+                            process.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            process.wait()
+                        raise OperationCancelled()
+                    time.sleep(0.1)
+                return_code = process.wait()
+        except OperationCancelled:
+            raise
+        except OSError as error:
+            raise AIEngineError(f"Could not start the Real-CUGAN CPU engine: {error}") from error
+
+        if return_code:
+            details = log_path.read_text(encoding="utf-8", errors="replace").strip()
+            message = details[-2000:] if details else "unknown error"
+            raise AIEngineError(f"Real-CUGAN inference failed: {message}")
+        if not output_path.is_file():
+            raise AIEngineError("Real-CUGAN finished without creating an output image.")
+        try:
+            with Image.open(output_path) as output:
+                output.load()
+                result = output.copy()
+        except OSError as error:
+            raise AIEngineError(f"Real-CUGAN returned an unreadable image: {error}") from error
+
+    expected_size = (oriented.width * scale_factor, oriented.height * scale_factor)
+    if result.size != expected_size:
+        raise AIEngineError(
+            f"Real-CUGAN returned {result.width} × {result.height}; "
+            f"expected {expected_size[0]} × {expected_size[1]}."
+        )
+    return result
 
 
 class AIInferenceSession:
@@ -303,8 +565,8 @@ class AIInferenceSession:
         cancel_event: threading.Event | None = None,
         directory: Path | None = None,
     ) -> None:
-        if model_name not in WEIGHTS:
-            raise AIEngineError(f"Unsupported Real-ESRGAN CPU model: {model_name}")
+        if model_name not in WEIGHTS and model_name not in SPANDREL_WEIGHTS:
+            raise AIEngineError(f"Unsupported CPU AI model: {model_name}")
         self.root = directory or runtime_directory()
         if not is_runtime_installed(self.root):
             raise AIEngineError(
@@ -319,7 +581,12 @@ class AIInferenceSession:
         self.output_path = temp_dir / "output.png"
         self._log_path = temp_dir / "worker.log"
         self._log_file = self._log_path.open("w", encoding="utf-8", errors="replace")
-        spec = WEIGHTS[model_name]
+        if model_name in WEIGHTS:
+            filename, _url, _size, _digest, block_count = WEIGHTS[model_name]
+            self.scale_factor = SCALE_FACTOR
+        else:
+            filename, _url, _size, _digest, self.scale_factor = SPANDREL_WEIGHTS[model_name]
+            block_count = self.scale_factor
         if getattr(sys, "frozen", False):
             bundle_root = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
             worker_path = bundle_root / "prox_local_core" / "upscaler" / "cpu_inference_worker.py"
@@ -329,8 +596,8 @@ class AIInferenceSession:
             str(runtime_python(self.root)),
             str(worker_path),
             model_name,
-            str(self.root / "models" / spec[0]),
-            str(spec[4]),
+            str(self.root / "models" / filename),
+            str(block_count),
         ]
         try:
             self.process = subprocess.Popen(
@@ -403,7 +670,10 @@ class AIInferenceSession:
     def upscale(self, source: Image.Image) -> Image.Image:
         oriented = ImageOps.exif_transpose(source)
         original_size = oriented.size
-        expected_size = (original_size[0] * SCALE_FACTOR, original_size[1] * SCALE_FACTOR)
+        expected_size = (
+            original_size[0] * self.scale_factor,
+            original_size[1] * self.scale_factor,
+        )
         has_alpha = "A" in oriented.getbands() or "transparency" in oriented.info
         rgba = oriented.convert("RGBA") if has_alpha else None
         icc_profile = source.info.get("icc_profile")

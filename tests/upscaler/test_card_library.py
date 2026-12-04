@@ -1,4 +1,5 @@
 import io
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -81,6 +82,63 @@ class CardLibraryTests(unittest.TestCase):
 
             self.assertFalse(original.exists())
             self.assertFalse(output.exists())
+
+    def test_library_tracks_and_removes_both_upscale_scales(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            library = CardLibrary(Path(directory) / "library")
+            library.initialize()
+            source = Path(directory) / "source.png"
+            source.write_bytes(png_bytes())
+            original = library.add_manual_images([source])[0]
+            output_2x = library.output_path_for(original, 2, "real-cugan-conservative")
+            output_4x = library.output_path_for(original, 4, "real-cugan-conservative")
+            output_2x.write_bytes(png_bytes())
+
+            self.assertTrue(library.contains_upscaled(original))
+            self.assertTrue(library.contains_upscaled(original, 2, "real-cugan-conservative"))
+            self.assertFalse(library.contains_upscaled(original, 4))
+            self.assertEqual(library.existing_upscaled_path_for(original), output_2x)
+
+            output_4x.write_bytes(png_bytes())
+            self.assertEqual(library.existing_upscaled_path_for(original), output_4x)
+            self.assertTrue(library.remove_upscaled(original))
+            self.assertFalse(output_2x.exists())
+            self.assertFalse(output_4x.exists())
+            span_output = library.output_path_for(original, 4, "nomosuni-span")
+            span_output.write_bytes(png_bytes())
+            self.assertTrue(library.contains_upscaled(original, 4, "nomosuni-span"))
+            self.assertEqual(library.existing_upscaled_path_for(original), span_output)
+            self.assertTrue(library.remove_upscaled(original))
+            anime_span_output = library.output_path_for(original, 2, "hfa2k-ludvae-span")
+            anime_span_output.write_bytes(png_bytes())
+            self.assertTrue(
+                library.contains_upscaled(original, 2, "hfa2k-ludvae-span")
+            )
+            self.assertEqual(library.existing_upscaled_path_for(original), anime_span_output)
+            self.assertTrue(library.remove_upscaled(original))
+            self.assertFalse(anime_span_output.exists())
+
+    def test_upscale_lookup_is_variant_specific_and_displays_latest_output(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            library = CardLibrary(Path(directory) / "library")
+            library.initialize()
+            source = Path(directory) / "source.png"
+            source.write_bytes(png_bytes())
+            original = library.add_manual_images([source])[0]
+            legacy_output = library.output_path_for(original)
+            ultrasharp_output = library.output_path_for(original, 4, "ultrasharp")
+            ultrasharp_output.write_bytes(png_bytes())
+
+            self.assertFalse(library.contains_upscaled(original, 4))
+            self.assertTrue(library.contains_upscaled(original, 4, "ultrasharp"))
+
+            legacy_output.write_bytes(png_bytes())
+            timestamp = legacy_output.stat().st_mtime_ns
+            os.utime(
+                ultrasharp_output,
+                ns=(timestamp + 1_000_000_000, timestamp + 1_000_000_000),
+            )
+            self.assertEqual(library.existing_upscaled_path_for(original), ultrasharp_output)
 
     def test_remove_image_rejects_files_outside_the_library(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

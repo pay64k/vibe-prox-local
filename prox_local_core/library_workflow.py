@@ -440,7 +440,7 @@ class LibraryWorkflowMixin:
             dimensions, image_format = "Unreadable", "Unknown"
         category = self.card_library.category_for_source(path)
         upscaled = self.card_library.contains_upscaled(path)
-        upscaled_path = self.card_library.output_path_for(path) if upscaled else None
+        upscaled_path = self.card_library.existing_upscaled_path_for(path) if upscaled else None
         upscaled_size = "—"
         if upscaled_path and upscaled_path.is_file():
             try:
@@ -518,8 +518,8 @@ class LibraryWorkflowMixin:
         path = self._current_library_path()
         if not path:
             return
-        output = self.card_library.output_path_for(path)
-        if output.is_file():
+        output = self.card_library.existing_upscaled_path_for(path)
+        if output is not None:
             self._open_image_in_viewer(output)
 
     def _open_image_in_viewer(self, path):
@@ -589,8 +589,8 @@ class LibraryWorkflowMixin:
         updates = []
         for path in paths:
             normalized = os.path.normcase(os.path.abspath(path))
-            output = self.card_library.output_path_for(path)
-            upscaled_path = str(output) if output.is_file() else None
+            output = self.card_library.existing_upscaled_path_for(path)
+            upscaled_path = str(output) if output is not None else None
             if normalized in existing:
                 card = existing[normalized]
                 if upscaled_path and card.upscaled_path != upscaled_path:

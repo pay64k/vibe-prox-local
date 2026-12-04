@@ -10,6 +10,7 @@ from prox_local_core.upscaler.image_engine import (
     TRADITIONAL_ENGINES,
     UPSCALE_ENGINE_METADATA_KEY,
     choose_output_path,
+    scale_factor_for_engine,
     upscale_file,
     upscale_image,
 )
@@ -31,6 +32,15 @@ class UpscaleImageTests(unittest.TestCase):
 
         self.assertEqual(result.mode, "RGBA")
         self.assertEqual(result.getpixel((0, 0))[3], 128)
+
+    def test_real_cugan_engines_report_native_scales(self) -> None:
+        self.assertEqual(scale_factor_for_engine(Engine.CUGAN_CONSERVATIVE_2X), 2)
+        self.assertEqual(scale_factor_for_engine(Engine.CUGAN_NO_DENOISE_2X), 2)
+        self.assertEqual(scale_factor_for_engine(Engine.CUGAN_CONSERVATIVE_4X), 4)
+        self.assertEqual(scale_factor_for_engine(Engine.CUGAN_NO_DENOISE_4X), 4)
+        self.assertEqual(scale_factor_for_engine(Engine.AI_ULTRASHARP), 4)
+        self.assertEqual(scale_factor_for_engine(Engine.AI_SPAN), 4)
+        self.assertEqual(scale_factor_for_engine(Engine.AI_SPAN_HFA2K_2X), 2)
 
     def test_file_export_is_png_and_uses_collision_safe_name(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

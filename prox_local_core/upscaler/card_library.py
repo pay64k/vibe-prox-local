@@ -91,29 +91,75 @@ class CardLibrary:
         category = self.category_for_source(source)
         return self.root / category / "upscaled"
 
-    def output_path_for(self, source: Path) -> Path:
-        return self.output_directory_for(source) / f"{source.stem}_4x.png"
+    def output_path_for(
+        self,
+        source: Path,
+        scale_factor: int = 4,
+        variant: str | None = None,
+    ) -> Path:
+        if scale_factor not in (2, 4):
+            raise ValueError(f"Unsupported upscale scale: {scale_factor}x")
+        suffix = f"_{scale_factor}x"
+        if variant:
+            suffix += f"_{variant}"
+        return self.output_directory_for(source) / f"{source.stem}{suffix}.png"
 
-    def contains_upscaled(self, source: Path) -> bool:
-        return self.output_path_for(source).exists()
+    def existing_upscaled_path_for(self, source: Path) -> Path | None:
+        variants = (
+            None,
+            "ultrasharp",
+            "nomosuni-span",
+            "hfa2k-ludvae-span",
+            "real-cugan-conservative",
+            "real-cugan-no-denoise",
+        )
+        for scale_factor in (4, 2):
+            outputs = []
+            for variant in variants:
+                output = self.output_path_for(source, scale_factor, variant)
+                if output.is_file():
+                    outputs.append(output)
+            if outputs:
+                return max(outputs, key=lambda output: output.stat().st_mtime_ns)
+        return None
+
+    def contains_upscaled(
+        self,
+        source: Path,
+        scale_factor: int | None = None,
+        variant: str | None = None,
+    ) -> bool:
+        if scale_factor is not None:
+            return self.output_path_for(source, scale_factor, variant).is_file()
+        return self.existing_upscaled_path_for(source) is not None
 
     def remove_upscaled(self, source: Path) -> bool:
-        output = self.output_path_for(source)
-        if not output.exists():
-            return False
-        output.unlink()
-        return True
+        removed = False
+        for scale_factor, variant in (
+            (4, None),
+            (4, "ultrasharp"),
+            (4, "nomosuni-span"),
+            (2, "hfa2k-ludvae-span"),
+            (4, "real-cugan-conservative"),
+            (4, "real-cugan-no-denoise"),
+            (2, "real-cugan-conservative"),
+            (2, "real-cugan-no-denoise"),
+            (2, None),
+        ):
+            output = self.output_path_for(source, scale_factor, variant)
+            if output.exists() or output.is_symlink():
+                output.unlink()
+                removed = True
+        return removed
 
     def remove_image(self, source: Path) -> None:
         self.category_for_source(source)
-        output = self.output_path_for(source)
-        if output.exists() or output.is_symlink():
-            output.unlink()
+        self.remove_upscaled(source)
         source.unlink()
 
     def upscale_mode(self, source: Path) -> str:
-        output = self.output_path_for(source)
-        if not output.exists():
+        output = self.existing_upscaled_path_for(source)
+        if output is None:
             return "—"
         try:
             with Image.open(output) as image:

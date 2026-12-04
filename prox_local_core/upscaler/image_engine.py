@@ -25,6 +25,13 @@ class Engine(str, Enum):
     PIXEL_ART = "Pixel art (Nearest neighbor)"
     AI_GENERAL = "AI (Real-ESRGAN · General)"
     AI_ANIME = "AI (Real-ESRGAN · Anime)"
+    AI_ULTRASHARP = "AI (UltraSharp · 4×)"
+    AI_SPAN = "AI (SPAN · 4× Nomos Uni)"
+    AI_SPAN_HFA2K_2X = "AI (SPAN · 2× HFA2k LUDVAE)"
+    CUGAN_CONSERVATIVE_2X = "AI (Real-CUGAN · Conservative · 2×)"
+    CUGAN_NO_DENOISE_2X = "AI (Real-CUGAN · No denoise · 2×)"
+    CUGAN_CONSERVATIVE_4X = "AI (Real-CUGAN · Conservative · 4×)"
+    CUGAN_NO_DENOISE_4X = "AI (Real-CUGAN · No denoise · 4×)"
 
 
 _RESAMPLING = {
@@ -37,12 +44,41 @@ AI_MODELS = {
     Engine.AI_GENERAL: "realesrgan-x4plus",
     Engine.AI_ANIME: "realesrgan-x4plus-anime",
 }
+SPANDREL_MODELS = {
+    Engine.AI_ULTRASHARP: "ultrasharp-4x",
+    Engine.AI_SPAN: "nomosuni-span-4x",
+    Engine.AI_SPAN_HFA2K_2X: "hfa2k-ludvae-span-2x",
+}
+SPANDREL_SCALES = {Engine.AI_SPAN_HFA2K_2X: 2}
+REAL_CUGAN_MODELS = {
+    Engine.CUGAN_CONSERVATIVE_2X: (2, -1),
+    Engine.CUGAN_NO_DENOISE_2X: (2, 0),
+    Engine.CUGAN_CONSERVATIVE_4X: (4, -1),
+    Engine.CUGAN_NO_DENOISE_4X: (4, 0),
+}
+REAL_CUGAN_OUTPUT_VARIANTS = {
+    Engine.CUGAN_CONSERVATIVE_2X: "real-cugan-conservative",
+    Engine.CUGAN_NO_DENOISE_2X: "real-cugan-no-denoise",
+    Engine.CUGAN_CONSERVATIVE_4X: "real-cugan-conservative",
+    Engine.CUGAN_NO_DENOISE_4X: "real-cugan-no-denoise",
+}
+SPANDREL_OUTPUT_VARIANTS = {
+    Engine.AI_ULTRASHARP: "ultrasharp",
+    Engine.AI_SPAN: "nomosuni-span",
+    Engine.AI_SPAN_HFA2K_2X: "hfa2k-ludvae-span",
+}
+
+
+def scale_factor_for_engine(engine: Engine) -> int:
+    if engine in REAL_CUGAN_MODELS:
+        return REAL_CUGAN_MODELS[engine][0]
+    return SPANDREL_SCALES.get(engine, SCALE_FACTOR)
 
 
 def upscale_image(source: Image.Image, engine: Engine) -> Image.Image:
     """Return a four-times-larger copy using the selected traditional filter."""
     if engine not in _RESAMPLING:
-        raise ValueError(f"{engine.value} requires the Real-ESRGAN AI runtime.")
+        raise ValueError(f"{engine.value} requires an AI inference runtime.")
     oriented = ImageOps.exif_transpose(source)
     width, height = oriented.size
     has_alpha = "A" in oriented.getbands() or "transparency" in oriented.info
@@ -94,6 +130,25 @@ def upscale_file(
                 from .cpu_runtime import AIInferenceSession
 
                 with AIInferenceSession(AI_MODELS[engine], cancel_event=cancel_event) as session:
+                    result = session.upscale(oriented)
+            else:
+                result = ai_session.upscale(oriented)
+        elif engine in REAL_CUGAN_MODELS:
+            from .cpu_runtime import upscale_with_real_cugan
+
+            scale_factor, noise_level = REAL_CUGAN_MODELS[engine]
+            result = upscale_with_real_cugan(
+                oriented,
+                scale_factor,
+                noise_level,
+                cancel_event=cancel_event,
+            )
+        elif engine in SPANDREL_MODELS:
+            from .cpu_runtime import AIInferenceSession
+
+            model_name = SPANDREL_MODELS[engine]
+            if ai_session is None:
+                with AIInferenceSession(model_name, cancel_event=cancel_event) as session:
                     result = session.upscale(oriented)
             else:
                 result = ai_session.upscale(oriented)
