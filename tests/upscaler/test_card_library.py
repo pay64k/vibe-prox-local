@@ -40,7 +40,10 @@ class CardLibraryTests(unittest.TestCase):
             self.assertEqual(first, second)
             self.assertEqual(urlopen.call_count, 1)
             output = library.output_path_for(first)
-            self.assertEqual(output.parent, Path(directory) / "library" / "Limitless" / "upscaled")
+            self.assertEqual(
+                output.parent,
+                (Path(directory) / "library" / "Limitless" / "upscaled").resolve(),
+            )
             self.assertFalse(library.contains_upscaled(first))
             self.assertEqual(library.upscale_mode(first), "—")
             output.write_bytes(png_bytes())
@@ -63,7 +66,10 @@ class CardLibraryTests(unittest.TestCase):
             repeated = library.add_manual_images([source])
 
             self.assertEqual(len(first), 1)
-            self.assertEqual(first[0].parent, root / "library" / "Other" / "originals")
+            self.assertEqual(
+                first[0].parent,
+                (root / "library" / "Other" / "originals").resolve(),
+            )
             self.assertEqual(repeated, first)
             self.assertEqual(first[0].read_bytes(), source.read_bytes())
 
