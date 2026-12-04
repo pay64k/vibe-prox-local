@@ -116,6 +116,10 @@ class AIInstallError(RuntimeError):
     pass
 
 
+def _subprocess_creation_flags() -> int:
+    return subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+
+
 def runtime_directory() -> Path:
     local_app_data = os.environ.get("LOCALAPPDATA")
     root = Path(local_app_data) if local_app_data else Path.home() / "AppData" / "Local"
@@ -395,6 +399,7 @@ def _run_setup_command(
                 stdout=log_file,
                 stderr=subprocess.STDOUT,
                 shell=False,
+                creationflags=_subprocess_creation_flags(),
             )
         except OSError as error:
             raise AIInstallError(f"{error_prefix}: {error}") from error
@@ -517,6 +522,7 @@ def upscale_with_real_cugan(
                     stdout=log_file,
                     stderr=subprocess.STDOUT,
                     shell=False,
+                    creationflags=_subprocess_creation_flags(),
                 )
                 while process.poll() is None:
                     if cancel_event and cancel_event.is_set():
@@ -610,6 +616,7 @@ class AIInferenceSession:
                 encoding="utf-8",
                 bufsize=1,
                 shell=False,
+                creationflags=_subprocess_creation_flags(),
             )
         except OSError as error:
             self._cleanup()

@@ -1,5 +1,7 @@
 import json
+import os
 import queue
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -160,6 +162,10 @@ class AIUpscaleTests(unittest.TestCase):
             command = popen.call_args.args[0]
             self.assertEqual(command[-3:], ["realesrgan-x4plus", str(root / "models" / "RealESRGAN_x4plus.pth"), "23"])
             self.assertEqual(popen.call_args.kwargs["shell"], False)
+            self.assertEqual(
+                popen.call_args.kwargs["creationflags"],
+                subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
             with Image.open(output_path) as result:
                 self.assertEqual(result.size, (28, 20))
                 self.assertEqual(result.mode, "RGBA")
