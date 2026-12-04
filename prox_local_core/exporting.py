@@ -13,6 +13,10 @@ from .rendering import card_image_path
 from .tinting import apply_tint_to_pdf
 
 
+class _ExportCancelled(Exception):
+    pass
+
+
 class ExportMixin:
     def suggested_pdf_filename(self):
         if not getattr(self, "project_path", None):
@@ -30,10 +34,9 @@ class ExportMixin:
         return os.path.join(os.path.dirname(project_path), stem + ".pdf")
 
     def _export_progress_dialog(self, total_pages):
-        dialog = QProgressDialog("Rendering PDF pages", "", 0, total_pages, self)
+        dialog = QProgressDialog("Rendering PDF pages", "Cancel", 0, total_pages, self)
         dialog.setWindowTitle("Exporting PDF")
         dialog.setWindowModality(Qt.WindowModality.WindowModal)
-        dialog.setCancelButton(None)
         dialog.setAutoClose(False)
         dialog.setAutoReset(False)
         dialog.setMinimumDuration(0)
@@ -121,21 +124,19 @@ class ExportMixin:
             items = self.expanded_cards()
             layout = layout_for(settings, len(items))
             total_pages = layout["pages"]
-            progress_dialog = self._export_progress_dialog(total_pages)
-            raw_path = None
-            output_path = path
-            if tint_settings["enabled"]:
-                descriptor, raw_path = tempfile.mkstemp(
-                    prefix="proxlocal-untinted-",
-                    suffix=".pdf",
-                    dir=os.path.dirname(os.path.abspath(path)),
-                )
-                os.close(descriptor)
-                output_path = raw_path
         except (OSError, ValueError) as error:
             QMessageBox.critical(self, "PDF export failed", str(error))
             return
 
+        progress_dialog = self._export_progress_dialog(total_pages)
+        cancel_event = threading.Event()
+
+        def cancel_export():
+            cancel_event.set()
+            self.status.setText("Cancelling PDF export")
+            self.export_status.setText("Cancelling PDF export")
+
+        progress_dialog.canceled.connect(cancel_export)
         self.status.setText("Exporting PDF")
         export_events = queue.Queue()
 
@@ -144,12 +145,16 @@ class ExportMixin:
 
             def render_and_report(page_items):
                 nonlocal completed_pages
+                if cancel_event.is_set():
+                    raise _ExportCancelled()
                 page = render_page(
                     settings,
                     layout,
                     page_items,
                     dpi=settings["dpi"],
                 )
+                if cancel_event.is_set():
+                    raise _ExportCancelled()
                 completed_pages += 1
                 export_events.put(("progress", completed_pages))
                 return page
@@ -162,39 +167,47 @@ class ExportMixin:
                     yield render_and_report(page_items)
 
             try:
-                page_iterator = pages()
-                first_page = next(page_iterator)
-                first_page.save(
-                    output_path,
-                    "PDF",
-                    resolution=settings["dpi"],
-                    save_all=True,
-                    append_images=page_iterator,
-                )
-                if tint_settings["enabled"]:
-                    apply_tint_to_pdf(
+                with tempfile.TemporaryDirectory(
+                    prefix="proxlocal-export-",
+                    dir=os.path.dirname(os.path.abspath(path)),
+                ) as temporary_directory:
+                    output_path = os.path.join(temporary_directory, "rendered.pdf")
+                    final_output_path = output_path
+                    if tint_settings["enabled"]:
+                        final_output_path = os.path.join(
+                            temporary_directory,
+                            "tinted.pdf",
+                        )
+                    page_iterator = pages()
+                    first_page = next(page_iterator)
+                    first_page.save(
                         output_path,
-                        path,
-                        cyan=tint_settings["cyan"],
-                        magenta=tint_settings["magenta"],
-                        yellow=tint_settings["yellow"],
-                        black=tint_settings["black"],
-                        opacity=tint_settings["opacity"],
-                        print_values=tint_settings["print_values"],
+                        "PDF",
+                        resolution=settings["dpi"],
+                        save_all=True,
+                        append_images=page_iterator,
                     )
+                    if cancel_event.is_set():
+                        raise _ExportCancelled()
+                    if tint_settings["enabled"]:
+                        apply_tint_to_pdf(
+                            output_path,
+                            final_output_path,
+                            cyan=tint_settings["cyan"],
+                            magenta=tint_settings["magenta"],
+                            yellow=tint_settings["yellow"],
+                            black=tint_settings["black"],
+                            opacity=tint_settings["opacity"],
+                            print_values=tint_settings["print_values"],
+                        )
+                    if cancel_event.is_set():
+                        raise _ExportCancelled()
+                    os.replace(final_output_path, path)
+            except _ExportCancelled:
+                export_events.put(("cancelled", None))
             except Exception as error:
-                if raw_path:
-                    try:
-                        os.unlink(raw_path)
-                    except FileNotFoundError:
-                        pass
                 export_events.put(("error", str(error)))
             else:
-                if raw_path:
-                    try:
-                        os.unlink(raw_path)
-                    except FileNotFoundError:
-                        pass
                 export_events.put(("done", os.path.basename(path)))
 
         def poll_export():
@@ -211,6 +224,9 @@ class ExportMixin:
             if event == "done":
                 self.status.setText("PDF exported: {}".format(value))
                 self.export_status.setText("PDF exported: {}".format(value))
+            elif event == "cancelled":
+                self.status.setText("PDF export cancelled")
+                self.export_status.setText("PDF export cancelled")
             else:
                 self.status.setText("PDF export failed")
                 self.export_status.setText("PDF export failed: {}".format(value))

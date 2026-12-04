@@ -63,7 +63,7 @@ Or, with Just installed, run `just test`.
 - Import images individually or from a folder, or drag image files/folders from Windows Explorer into the app; arrange cards by dragging them on the preview.
 - Clear all cards in one confirmed action; this change can be undone.
 - Set standard/custom card dimensions, paper size, orientation, margins, card gap, and individual row/column offsets in millimeters.
-- Automatically paginate and export at a selectable DPI with page-level progress feedback; preview sheets are cached and prefetched in the background for responsive browsing. Scroll over the preview to change sheets; start PDF export in the Exporter tab.
+- Automatically paginate and export at a selectable DPI with page-level progress feedback; PDF exports can be cancelled without replacing an existing PDF. Preview sheets are cached and prefetched in the background for responsive browsing. Scroll over the preview to change sheets; start PDF export in the Exporter tab.
 - Export warns about image resolution only when an image is more than 10% below the pixel dimensions required at the selected DPI.
 - The integrated image library copies local originals, fetches Limitless card art, records upscale engine metadata, and sends selected files to the Upscaler or Arranger.
 - Traditional filters and local CPU AI models create 4× PNGs with Real-ESRGAN, UltraSharp, or the NomosUni SPAN model. SPAN also includes a 2× HFA2k LUDVAE anime model; Real-CUGAN adds conservative and no-denoise models at native 2× and 4×. AI runtimes and weights are installed on request; inference runs locally after setup.
