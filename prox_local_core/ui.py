@@ -35,10 +35,19 @@ from .splitters import RoundedSplitter
 class StatusLabel(QLabel):
     messageChanged = Signal(str)
 
+    def __init__(self, text="", parent=None, display=True):
+        super().__init__(parent)
+        self._display = display
+        self.setText(text)
+
     def setText(self, text):
         text = str(text)
         changed = text != self.text()
         super().setText(text)
+        if self._display:
+            self.setVisible(bool(text))
+        else:
+            self.hide()
         if changed:
             self.messageChanged.emit(text)
 
@@ -196,8 +205,12 @@ class UIMixin:
         layout.addWidget(self.console_log)
         return panel
 
-    def _status_label(self, text, tab_name):
-        label = StatusLabel(text)
+    def _status_label(self, text, tab_name, display=True):
+        label = StatusLabel(
+            text,
+            parent=None if display else self,
+            display=display,
+        )
         label.setObjectName("Status")
         label.messageChanged.connect(
             lambda message, source=tab_name: self.log_console_message(source, message)
@@ -228,16 +241,10 @@ class UIMixin:
         sidebar = QFrame(objectName="Sidebar")
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.setContentsMargins(14, 14, 14, 14)
-        brand_row = QHBoxLayout()
-        brand_row.addWidget(QLabel("ARRANGE", objectName="Eyebrow"))
-        brand_row.addStretch(1)
-        self.library_summary = QLabel("0 designs")
-        self.library_summary.setObjectName("Eyebrow")
-        brand_row.addWidget(self.library_summary)
-        sidebar_layout.addLayout(brand_row)
-
         self.notebook = QTabWidget()
+        self.notebook.setObjectName("ArrangeNotebook")
         cards_tab = QWidget()
+        cards_tab.setObjectName("ArrangeCardsTab")
         cards_layout = QVBoxLayout(cards_tab)
         cards_layout.setContentsMargins(10, 12, 10, 10)
         cards_layout.setSpacing(9)
@@ -251,11 +258,6 @@ class UIMixin:
             button.clicked.connect(callback)
             import_actions.addWidget(button)
         cards_layout.addLayout(import_actions)
-        cards_layout.addWidget(QLabel("IMAGE FILES", objectName="Eyebrow"))
-        help_label = QLabel("Drop images or folders here.")
-        help_label.setWordWrap(True)
-        cards_layout.addWidget(help_label)
-
         from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidget
 
         self.card_tree = QTableWidget(0, 4)
@@ -299,8 +301,10 @@ class UIMixin:
         self.notebook.addTab(cards_tab, "Cards")
 
         layout_tab = self._settings_tab()
+        layout_tab.setObjectName("ArrangePageTab")
         self.notebook.addTab(layout_tab, "Page")
         finish_tab = self._finish_tab()
+        finish_tab.setObjectName("ArrangeFinishTab")
         self.notebook.addTab(finish_tab, "Finish")
         sidebar_layout.addWidget(self.notebook, 1)
 
@@ -331,8 +335,11 @@ class UIMixin:
         outer = QVBoxLayout(tab)
         outer.setContentsMargins(8, 8, 8, 8)
         scroll = QScrollArea()
+        scroll.setObjectName("ArrangePageScroll")
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidgetResizable(True)
         content = QWidget()
+        content.setObjectName("ArrangePageContent")
         layout = QVBoxLayout(content)
         layout.setContentsMargins(8, 6, 8, 8)
         layout.setSpacing(12)
@@ -365,8 +372,11 @@ class UIMixin:
         outer = QVBoxLayout(tab)
         outer.setContentsMargins(8, 8, 8, 8)
         scroll = QScrollArea()
+        scroll.setObjectName("ArrangeFinishScroll")
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidgetResizable(True)
         content = QWidget()
+        content.setObjectName("ArrangeFinishContent")
         layout = QVBoxLayout(content)
         layout.setContentsMargins(8, 6, 8, 8)
         layout.setSpacing(12)
@@ -395,7 +405,6 @@ class UIMixin:
         layout = QVBoxLayout(controls)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(5)
-        layout.addWidget(QLabel("PROJECT ACTIONS", objectName="Eyebrow"))
         actions = QGridLayout()
         actions.setSpacing(6)
         for text, command, object_name in (
@@ -410,7 +419,6 @@ class UIMixin:
             index = actions.count()
             actions.addWidget(button, index // 2, index % 2)
         layout.addLayout(actions)
-        layout.addWidget(QLabel("PROJECT DETAILS", objectName="Eyebrow"))
         layout.addWidget(QLabel("Project name", objectName="Eyebrow"))
         self.project_name = QLineEdit()
         self.project_name.setPlaceholderText("Project name")
@@ -424,7 +432,7 @@ class UIMixin:
         self.project_decklist_url = QLineEdit()
         self.project_decklist_url.setPlaceholderText("https://")
         layout.addWidget(self.project_decklist_url)
-        self.status = self._status_label("READY", "Arrange")
+        self.status = self._status_label("", "Arrange")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         return controls

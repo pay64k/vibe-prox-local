@@ -40,15 +40,6 @@ class CardLibraryMixin:
             if name.lower().endswith(IMAGE_TYPES)
         ]
 
-    def handle_drop(self, paths):
-        expanded_paths = []
-        for path in paths:
-            if os.path.isdir(path):
-                expanded_paths.extend(self.image_paths_in_folder(path))
-            else:
-                expanded_paths.append(path)
-        self.add_paths(expanded_paths)
-
     def add_paths(self, paths):
         valid = []
         failures = []
@@ -71,7 +62,6 @@ class CardLibraryMixin:
             self.snapshot()
             self.cards.extend(Card(path) for path in valid)
             self.refresh_cards()
-            self.status.setText("{} image(s) loaded".format(len(valid)))
         if failures:
             QMessageBox.warning(
                 self,
@@ -117,7 +107,6 @@ class CardLibraryMixin:
     def refresh_cards(self):
         selection = self.selected_index()
         self.card_tree.setRowCount(0)
-        self.library_summary.setText("{} design{}".format(len(self.cards), "" if len(self.cards) == 1 else "s"))
         for index, card in enumerate(self.cards):
             try:
                 size = "{}×{}".format(*self._image_size(card_image_path(card)))

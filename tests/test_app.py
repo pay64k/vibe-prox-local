@@ -11,16 +11,18 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
-from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QColor, QPalette, QPixmap, QWheelEvent
+from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
+from PySide6.QtGui import QColor, QDropEvent, QPalette, QPixmap, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QFrame,
     QLabel,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QSplitter,
 )
 
@@ -391,11 +393,20 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("Description", labels)
         self.assertIn("Decklist", labels)
         self.assertIn("Decklist URL", labels)
-        self.assertIn("READY", labels)
+        self.assertNotIn("READY", labels)
         self.assertIn("Print preview", labels)
         self.assertIn("Card library", labels)
         self.assertIn("Project", labels)
         self.assertIn("Decklist", labels)
+        self.assertNotIn("PROJECT ACTIONS", labels)
+        self.assertNotIn("PROJECT DETAILS", labels)
+        self.assertNotIn(
+            "Downloaded originals are added to the library; upscaling is a separate step.",
+            labels,
+        )
+        self.assertNotIn("1 image(s) loaded", labels)
+        self.assertNotIn("0 designs", labels)
+        self.assertNotIn("Ready to export.", labels)
         self.assertIn("Delete selected", labels)
         self.assertNotIn(
             "Scroll over the preview to change sheets; Ctrl+scroll to zoom.",
@@ -423,7 +434,8 @@ class DesktopAppTests(unittest.TestCase):
         self.assertTrue(self.window.library_decklist_editor.isVisible())
         self.assertIs(self.window.limitless_fetch_button.parentWidget(), decklist_panel)
         self.assertIs(self.window.send_deck_upscale_button.parentWidget(), decklist_panel)
-        self.assertIs(self.window.send_deck_arrange_button.parentWidget(), decklist_panel)
+        self.assertNotIn("Send to arrange", labels)
+        self.assertFalse(hasattr(self.window, "send_deck_arrange_button"))
         self.assertNotIn("Import Limitless decklist", labels)
         self.assertNotIn(self.window.library_delete_button, [
             library_actions.itemAt(index).widget()
@@ -446,12 +458,12 @@ class DesktopAppTests(unittest.TestCase):
             self.window.library_delete_button.parentWidget(),
         )
         self.assertIs(
-            self.window.library_send_arranger.parentWidget(),
+            self.window.library_add_to_decklist.parentWidget(),
             self.window.library_delete_button.parentWidget(),
         )
         self.assertIn("Upscale queue", labels)
         self.assertIn("Send to upscale", labels)
-        self.assertIn("Send to arrange", labels)
+        self.assertIn("Add to decklist", labels)
         self.assertNotIn("PDF exporter", labels)
         self.assertFalse(
             any(label.startswith("Export the arranged cards") for label in labels)
@@ -474,6 +486,10 @@ class DesktopAppTests(unittest.TestCase):
         cards_buttons = {
             button.text(): button for button in cards_tab.findChildren(QPushButton)
         }
+        library_button_labels = {
+            button.text()
+            for button in self.window.workflow_tabs.widget(0).findChildren(QPushButton)
+        }
         project_panel = self.window.decklist_splitter.widget(0)
         project_buttons = {
             button.text()
@@ -489,6 +505,9 @@ class DesktopAppTests(unittest.TestCase):
         }
         self.assertIn("Add cards", cards_buttons)
         self.assertIn("Add folder", cards_buttons)
+        self.assertNotIn("Drop images or folders here.", labels)
+        self.assertNotIn("Add cards", library_button_labels)
+        self.assertNotIn("Add folder", library_button_labels)
         self.assertIn("New project", project_buttons)
         self.assertIn("Open project", project_buttons)
         self.assertIn("Save project", project_buttons)
@@ -497,6 +516,29 @@ class DesktopAppTests(unittest.TestCase):
         self.assertNotIn("Add folder", project_buttons)
         self.assertNotIn("Export PDF", project_buttons)
         self.assertEqual(self.window.notebook.count(), 3)
+        self.assertEqual(self.window.notebook.objectName(), "ArrangeNotebook")
+        self.assertEqual(
+            [
+                self.window.notebook.widget(index).objectName()
+                for index in range(self.window.notebook.count())
+            ],
+            ["ArrangeCardsTab", "ArrangePageTab", "ArrangeFinishTab"],
+        )
+        page_scroll = self.window.notebook.widget(1).findChild(
+            QScrollArea, "ArrangePageScroll"
+        )
+        finish_scroll = self.window.notebook.widget(2).findChild(
+            QScrollArea, "ArrangeFinishScroll"
+        )
+        self.assertEqual(page_scroll.widget().objectName(), "ArrangePageContent")
+        self.assertEqual(finish_scroll.widget().objectName(), "ArrangeFinishContent")
+        self.assertEqual(page_scroll.frameShape(), QFrame.Shape.NoFrame)
+        self.assertEqual(finish_scroll.frameShape(), QFrame.Shape.NoFrame)
+        self.assertIn("QTabWidget#ArrangeNotebook::pane", self.window.styleSheet())
+        self.assertIn(
+            "background: {};".format(self.window.colors["surface"]),
+            self.window.styleSheet(),
+        )
         self.assertFalse(hasattr(self.window, "project_decklist"))
         self.assertIn("Export PDF", exporter_buttons)
         self.assertEqual(exporter_buttons["Export PDF"].objectName(), "PrimaryButton")
@@ -512,13 +554,17 @@ class DesktopAppTests(unittest.TestCase):
             self.assertTrue(self.window.project_name.isVisible())
             self.assertTrue(self.window.project_description.isVisible())
             self.assertTrue(self.window.project_decklist_url.isVisible())
-            self.assertTrue(self.window.status.isVisible())
+            self.assertFalse(self.window.status.isVisible())
             self.assertTrue(
                 all(
                     button.isVisible()
                     for button in project_panel.findChildren(QPushButton)
                 )
             )
+        self.assertFalse(hasattr(self.window, "library_summary"))
+        self.assertFalse(self.window.limitless_status.isVisible())
+        self.assertFalse(self.window.library_status.isVisible())
+        self.assertFalse(self.window.export_status.isVisible())
         self.window.workflow_tabs.setCurrentIndex(0)
         self.assertNotIn("←  Previous", preview_buttons)
         self.assertNotIn("Next  →", preview_buttons)
@@ -528,6 +574,19 @@ class DesktopAppTests(unittest.TestCase):
             self.window.card_tree.mapTo(cards_tab, QPoint(0, 0)).y(),
         )
         self.assertEqual(self.window.card_tree.columnCount(), 4)
+        upscale_options = [
+            self.window.upscale_engine.itemText(index)
+            for index in range(self.window.upscale_engine.count())
+        ]
+        self.assertTrue(upscale_options)
+        self.assertTrue(all(not option.startswith("AI (") for option in upscale_options))
+        self.assertEqual(
+            [
+                self.window.upscale_engine.itemData(index)
+                for index in range(self.window.upscale_engine.count())
+            ],
+            [engine.value for engine in Engine],
+        )
         self.assertEqual(
             [self.window.card_tree.horizontalHeaderItem(index).text() for index in range(4)],
             ["Image", "Qty", "Pixels", "Upscaled"],
@@ -535,6 +594,56 @@ class DesktopAppTests(unittest.TestCase):
         self.assertGreater(self.window.library_grid.iconSize().height(), 100)
         self.assertIsNot(self.window.canvas, self.window.export_canvas)
         self.assertFalse(self.window.export_canvas.interactive)
+
+    def test_external_file_drops_import_only_from_library(self):
+        source = self.make_card("dropped.png")
+        library_page = self.window.workflow_tabs.widget(0)
+        library_position = library_page.mapTo(
+            self.window,
+            QPoint(library_page.width() // 2, library_page.height() // 2),
+        )
+        arranger_page = self.window.workflow_tabs.widget(2)
+        arranger_position = arranger_page.mapTo(
+            self.window,
+            QPoint(arranger_page.width() // 2, arranger_page.height() // 2),
+        )
+        project_panel = self.window.decklist_splitter.widget(0)
+        project_position = project_panel.mapTo(
+            self.window, QPoint(project_panel.width() // 2, project_panel.height() // 2)
+        )
+
+        self.window.workflow_tabs.setCurrentIndex(0)
+        self.assertTrue(self.window._is_library_drop_position(library_position))
+        self.assertFalse(self.window._is_library_drop_position(project_position))
+        mime_data = QMimeData()
+        mime_data.setUrls([QUrl.fromLocalFile(source.path)])
+        event = QDropEvent(
+            QPointF(library_position),
+            Qt.DropAction.CopyAction,
+            mime_data,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        self.window.dropEvent(event)
+
+        imported = self.window.card_library.root / "Other" / "originals" / "dropped.png"
+        self.assertTrue(event.isAccepted())
+        self.assertTrue(imported.is_file())
+        self.assertEqual(self.window.cards, [])
+        self.assertEqual(self.window.library_decklist_editor.toPlainText(), "")
+        self.assertEqual(self.window.workflow_tabs.currentIndex(), 0)
+
+        rejected_event = QDropEvent(
+            QPointF(arranger_position),
+            Qt.DropAction.CopyAction,
+            mime_data,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        self.window.workflow_tabs.setCurrentIndex(2)
+        self.window.dropEvent(rejected_event)
+        self.assertFalse(rejected_event.isAccepted())
+        self.assertEqual(self.window.cards, [])
 
     def test_branding_and_console_stay_visible_and_collect_tab_messages(self):
         root_layout = self.window.centralWidget().layout()
@@ -686,11 +795,7 @@ class DesktopAppTests(unittest.TestCase):
             (actions_margins.left(), actions_margins.right()),
             (0, 0),
         )
-        status_margins = library_page_layout.itemAt(3).layout().contentsMargins()
-        self.assertEqual(
-            (status_margins.left(), status_margins.right()),
-            (0, 0),
-        )
+        self.assertEqual(library_page_layout.count(), 3)
         upscaler_panel = self.window.upscaler_splitter.widget(1)
         self.assertEqual(upscaler_panel.objectName(), "Sidebar")
         for page in (
@@ -790,11 +895,18 @@ class DesktopAppTests(unittest.TestCase):
             ):
                 restored.close()
 
-    def test_selection_highlights_are_transparent(self):
+    def test_text_selection_is_visible_and_row_selection_stays_transparent(self):
         palette = self.window.palette()
         self.assertEqual(palette.color(QPalette.ColorRole.Highlight).alpha(), 0)
         stylesheet = self.window.styleSheet()
         self.assertIn("selection-background-color: transparent", stylesheet)
+        self.assertIn(
+            "selection-background-color: {}; selection-color: {};".format(
+                self.window.colors["accent"],
+                self.window.colors["accent_text"],
+            ),
+            stylesheet,
+        )
         self.assertIn("QLabel { background: transparent; }", stylesheet)
         self.assertIn("QCheckBox, QRadioButton { background: transparent; }", stylesheet)
         self.assertIn("QTabWidget, QTabBar", stylesheet)
@@ -863,7 +975,7 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(selector.currentText(), Engine.AI_ULTRASHARP.value)
         self.assertEqual(self.window.card_tree.item(0, 2).text(), "48×64")
         self.assertEqual(arranged_card_pixel(), QColor("blue"))
-        self.window.send_library_to_arranger()
+        self.window.add_library_to_decklist()
         self.assertEqual(self.window.cards[0].upscaled_path, str(ultra_output))
 
         selector.setCurrentIndex(selector.findData(str(span_output)))
@@ -902,7 +1014,7 @@ class DesktopAppTests(unittest.TestCase):
         selector = self.window.card_tree.cellWidget(0, 3)
         self.assertIsNone(selector.currentData())
         self.assertNotEqual(selector.findData(str(new_output)), -1)
-        self.window.send_library_to_arranger()
+        self.window.add_library_to_decklist()
         self.assertIsNone(self.window.cards[0].upscaled_path)
 
     def test_right_click_preview_card_sets_copy_amount(self):
@@ -1212,15 +1324,6 @@ class DesktopAppTests(unittest.TestCase):
             arranger_before,
         )
 
-    def test_image_import_skips_duplicate_paths_and_accepts_folders(self):
-        folder = os.path.join(self.temp_dir.name, "cards")
-        os.mkdir(folder)
-        path = os.path.join(folder, "card.png")
-        Image.new("RGB", (20, 30), "green").save(path)
-        self.window.handle_drop([folder, path])
-        self.assertEqual(len(self.window.cards), 1)
-        self.assertEqual(self.window.cards[0].path, path)
-
     def test_library_refresh_reuses_cached_image_dimensions(self):
         card = self.make_card("cached.png")
         with patch("prox_local_core.library.Image.open", wraps=Image.open) as open_image:
@@ -1369,13 +1472,13 @@ class DesktopAppTests(unittest.TestCase):
         output = self.window.card_library.output_path_for(original)
         output.parent.mkdir(parents=True, exist_ok=True)
         metadata = PngInfo()
-        metadata.add_text(UPSCALE_ENGINE_METADATA_KEY, Engine.DETAIL.value)
+        metadata.add_text(UPSCALE_ENGINE_METADATA_KEY, Engine.AI_GENERAL.value)
         Image.new("RGB", (2000, 2800), "blue").save(output, pnginfo=metadata)
 
         self.window._refresh_library_grid(original)
         self.window.library_grid.setCurrentRow(0)
         self.qt_app.processEvents()
-        self.assertEqual(self.window.library_detail_model.text(), Engine.DETAIL.value)
+        self.assertEqual(self.window.library_detail_model.text(), Engine.AI_GENERAL.value)
         self.assertEqual(self.window.library_detail_category.text(), "Other")
         self.assertEqual(self.window.library_detail_upscaled_size.text(), "2000 × 2800 px")
         self.assertEqual(self.window.library_detail_original_path.text(), str(original))
@@ -1395,7 +1498,8 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(self.window._upscale_queue_paths[0], original)
 
         self.window.workflow_tabs.setCurrentIndex(0)
-        self.window.send_library_to_arranger()
+        self.window.library_add_to_decklist.click()
+        self.assertEqual(self.window.workflow_tabs.currentIndex(), 0)
         self.assertEqual(len(self.window.cards), 1)
         self.assertEqual(self.window.cards[0].path, str(original))
         self.assertEqual(self.window.cards[0].upscaled_path, str(output))
@@ -1404,36 +1508,25 @@ class DesktopAppTests(unittest.TestCase):
             "@local 1 {}".format(json.dumps(os.path.abspath(original))),
         )
 
-    def test_fetched_deck_buttons_send_cards_to_upscale_then_arrange(self):
+    def test_decklist_syncs_arrange_and_can_send_images_to_upscale(self):
         source = self.make_card("limitless-card.png")
         original = self.window.card_library.add_manual_images([Path(source.path)])[0]
-        key = os.path.normcase(os.path.abspath(original))
         self.window.library_decklist_editor.setPlainText(
             "@local 4 {}".format(json.dumps(os.path.abspath(original)))
         )
         self.window.sync_decklist_to_arranger()
         self.assertEqual(self.window.cards[0].count, 4)
         self.assertEqual(self.window._latest_deck_paths, [Path(original)])
+        self.assertEqual(self.window.cards[0].path, str(original))
 
         self.window.send_deck_upscale_button.click()
         self.assertEqual(self.window.workflow_tabs.currentIndex(), 1)
         self.assertEqual(self.window._upscale_queue_paths, [original])
 
-        output = self.window.card_library.output_path_for(original)
-        output.parent.mkdir(parents=True, exist_ok=True)
-        Image.new("RGB", (2000, 2800), "blue").save(output)
-        self.window.send_deck_arrange_button.click()
-        self.assertEqual(self.window.workflow_tabs.currentIndex(), 2)
-        self.assertEqual(len(self.window.cards), 1)
-        self.assertEqual(self.window.cards[0].path, str(original))
-        self.assertEqual(self.window.cards[0].count, 4)
-        self.assertEqual(self.window.cards[0].upscaled_path, str(output))
-
     def test_decklist_and_arranger_stay_synchronized_for_local_images(self):
         card = self.make_card("local-card.png")
         row = "@local 3 {}".format(json.dumps(os.path.abspath(card.path)))
         self.window.library_decklist_editor.setPlainText(row)
-        self.assertFalse(self.window.send_deck_arrange_button.isEnabled())
         self.assertFalse(self.window.send_deck_upscale_button.isEnabled())
         self.wait_until(lambda: len(self.window.cards) == 1)
 
@@ -1490,9 +1583,13 @@ class DesktopAppTests(unittest.TestCase):
             os.path.normcase(os.path.abspath(original))
         ], 4)
         self.assertTrue(self.window.send_deck_upscale_button.isEnabled())
-        self.assertTrue(self.window.send_deck_arrange_button.isEnabled())
         self.assertEqual(self.window.cards[0].count, 4)
-        self.assertIn("1 image(s) synchronized", self.window.library_status.text())
+        self.assertIn(
+            "[Library] 1 image(s) synchronized from the decklist.",
+            self.window.console_log.toPlainText(),
+        )
+        self.assertFalse(self.window.limitless_status.isVisible())
+        self.assertFalse(self.window.library_status.isVisible())
 
     def test_invalid_layout_is_reported_in_status(self):
         self.window.vars["card_width"].setText("999999")

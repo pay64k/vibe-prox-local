@@ -114,15 +114,29 @@ class ProxLocalApp(
         self.restore_snapshot(self.redo_history.pop())
 
     def dragEnterEvent(self, event):
-        if event.mimeData().hasUrls():
+        if event.mimeData().hasUrls() and self._is_library_drop_position(
+            event.position().toPoint()
+        ):
             event.acceptProposedAction()
         else:
             event.ignore()
 
     def dropEvent(self, event):
+        if not self._is_library_drop_position(event.position().toPoint()):
+            event.ignore()
+            return
         paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
-        self.add_paths(paths)
+        self.add_library_images(paths)
         event.acceptProposedAction()
+
+    def _is_library_drop_position(self, window_position):
+        if self.workflow_tabs.currentIndex() != 0:
+            return False
+        library_page = self.workflow_tabs.widget(0)
+        global_position = self.mapToGlobal(window_position)
+        return library_page.rect().contains(
+            library_page.mapFromGlobal(global_position)
+        )
 
     def closeEvent(self, event):
         if not self.confirm_discard_or_save("exit Prox Local"):

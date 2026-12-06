@@ -209,9 +209,7 @@ class TintWorkflowMixin:
         self.export_button.setObjectName("PrimaryButton")
         self.export_button.clicked.connect(self.export_pdf)
         controls_layout.addWidget(self.export_button, alignment=Qt.AlignmentFlag.AlignLeft)
-        self.export_status = self._status_label(
-            self.tint_preset_warning or "Ready to export.", "Exporter"
-        )
+        self.export_status = self._status_label(self.tint_preset_warning or "", "Exporter")
         controls_layout.addWidget(self.export_status)
         controls_layout.addStretch(1)
         controls_scroll.setWidget(controls)

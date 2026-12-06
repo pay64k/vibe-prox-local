@@ -197,12 +197,6 @@ class LibraryWorkflowMixin:
         divider.setFrameShape(QFrame.Shape.HLine)
         decklist_layout.addWidget(divider)
         decklist_layout.addWidget(QLabel("Decklist", objectName="SectionTitle"))
-        decklist_layout.addWidget(
-            QLabel(
-                "Paste Limitless-format card rows. The list is parsed locally.",
-                objectName="Eyebrow",
-            )
-        )
         self.library_decklist_editor = QPlainTextEdit()
         self.library_decklist_editor.setObjectName("LimitlessDecklist")
         self.library_decklist_editor.setPlaceholderText(
@@ -215,12 +209,7 @@ class LibraryWorkflowMixin:
         self.limitless_progress = QProgressBar()
         self.limitless_progress.setVisible(False)
         decklist_layout.addWidget(self.limitless_progress)
-        self.limitless_status = self._status_label(
-            "Downloaded originals are added to the library; upscaling is a separate step.",
-            "Library",
-        )
-        self.limitless_status.setWordWrap(True)
-        decklist_layout.addWidget(self.limitless_status)
+        self.limitless_status = self._status_label("", "Library", display=False)
         self.limitless_fetch_button = QPushButton("Fetch card images")
         self.limitless_fetch_button.setObjectName("AccentButton")
         self.limitless_fetch_button.clicked.connect(self.start_limitless_import)
@@ -233,10 +222,6 @@ class LibraryWorkflowMixin:
         self.send_deck_upscale_button.setEnabled(False)
         self.send_deck_upscale_button.clicked.connect(self.send_fetched_deck_to_upscale)
         decklist_layout.addWidget(self.send_deck_upscale_button)
-        self.send_deck_arrange_button = QPushButton("Send to arrange")
-        self.send_deck_arrange_button.setEnabled(False)
-        self.send_deck_arrange_button.clicked.connect(self.send_fetched_deck_to_arranger)
-        decklist_layout.addWidget(self.send_deck_arrange_button)
         self._library_import_timer = QTimer(self)
         self._library_import_timer.timeout.connect(self.poll_library_import)
         self._decklist_sync_timer = QTimer(self)
@@ -391,11 +376,11 @@ class LibraryWorkflowMixin:
         self.library_send_upscaler = QPushButton("Send to upscale")
         self.library_send_upscaler.setObjectName("AccentButton")
         self.library_send_upscaler.clicked.connect(self.send_library_to_upscaler)
-        self.library_send_arranger = QPushButton("Send to arrange")
-        self.library_send_arranger.setObjectName("PrimaryButton")
-        self.library_send_arranger.clicked.connect(self.send_library_to_arranger)
+        self.library_add_to_decklist = QPushButton("Add to decklist")
+        self.library_add_to_decklist.setObjectName("PrimaryButton")
+        self.library_add_to_decklist.clicked.connect(self.add_library_to_decklist)
         transfer.addWidget(self.library_send_upscaler)
-        transfer.addWidget(self.library_send_arranger)
+        transfer.addWidget(self.library_add_to_decklist)
         details_scroll = QScrollArea()
         details_scroll.setObjectName("LibraryDetailsScroll")
         details_scroll.setWidgetResizable(True)
@@ -419,13 +404,7 @@ class LibraryWorkflowMixin:
         splitter.setSizes([650, 360])
         layout.addWidget(splitter, 1)
 
-        self.library_status = self._status_label(
-            "Import images or paste a Limitless-format decklist.", "Library"
-        )
-        status_layout = QHBoxLayout()
-        status_layout.setContentsMargins(0, 0, 0, 12)
-        status_layout.addWidget(self.library_status)
-        layout.addLayout(status_layout)
+        self.library_status = self._status_label("", "Library", display=False)
         self._refresh_library_grid()
         return page
 
@@ -655,7 +634,7 @@ class LibraryWorkflowMixin:
             self.library_open_original.setEnabled(False)
             self.library_open_upscaled.setEnabled(False)
             self.library_send_upscaler.setEnabled(False)
-            self.library_send_arranger.setEnabled(False)
+            self.library_add_to_decklist.setEnabled(False)
             return
 
         self._set_library_preview_paths(path)
@@ -692,7 +671,7 @@ class LibraryWorkflowMixin:
         self.library_open_original.setEnabled(path.is_file())
         self.library_open_upscaled.setEnabled(upscaled)
         self.library_send_upscaler.setEnabled(True)
-        self.library_send_arranger.setEnabled(True)
+        self.library_add_to_decklist.setEnabled(True)
 
     def import_library_images(self):
         paths, _selected_filter = QFileDialog.getOpenFileNames(
@@ -701,6 +680,11 @@ class LibraryWorkflowMixin:
             "",
             "Image files (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.gif);;All files (*)",
         )
+        if not paths:
+            return
+        self.add_library_images(paths)
+
+    def add_library_images(self, paths):
         if not paths:
             return
         try:
@@ -733,7 +717,6 @@ class LibraryWorkflowMixin:
         self.card_library = library
         self._library_quantity_by_path.clear()
         self._latest_deck_paths.clear()
-        self.send_deck_arrange_button.setEnabled(False)
         self.send_deck_upscale_button.setEnabled(False)
         self._refresh_library_grid()
         self.library_status.setText("Library folder changed.")
@@ -765,16 +748,12 @@ class LibraryWorkflowMixin:
         self.queue_upscale_paths(paths)
         self.workflow_tabs.setCurrentIndex(1)
 
-    def send_library_to_arranger(self):
+    def add_library_to_decklist(self):
         paths = self._selected_library_paths()
         if not paths:
             path = self._current_library_path()
             paths = [path] if path else []
-        self._send_paths_to_arranger(paths)
-
-    def send_fetched_deck_to_arranger(self):
-        self.sync_decklist_to_arranger()
-        self.workflow_tabs.setCurrentIndex(2)
+        self._add_paths_to_decklist(paths)
 
     def send_fetched_deck_to_upscale(self):
         if not self._latest_deck_paths:
@@ -833,7 +812,7 @@ class LibraryWorkflowMixin:
                 self, "No missing upscales", "Every arranged card has an available upscale."
             )
 
-    def _send_paths_to_arranger(self, paths):
+    def _add_paths_to_decklist(self, paths):
         if not paths:
             return
 
@@ -854,12 +833,11 @@ class LibraryWorkflowMixin:
             self.snapshot()
             self.cards.extend(additions)
             self.refresh_cards()
-            self.workflow_tabs.setCurrentIndex(2)
             self.library_status.setText(
-                "{} image(s) sent to Arrange.".format(len(additions))
+                "{} image(s) added to the decklist.".format(len(additions))
             )
         else:
-            self.library_status.setText("The selected images are already in Arrange.")
+            self.library_status.setText("The selected images are already in the decklist.")
 
     def _set_decklist_text(self, text):
         if self.library_decklist_editor.toPlainText() == text:
@@ -876,7 +854,6 @@ class LibraryWorkflowMixin:
 
     def _queue_decklist_sync(self):
         self._latest_deck_paths = []
-        self.send_deck_arrange_button.setEnabled(False)
         self.send_deck_upscale_button.setEnabled(False)
         self._decklist_sync_timer.start()
 
@@ -1047,9 +1024,7 @@ class LibraryWorkflowMixin:
                     )
                 )
         self._latest_deck_paths = paths
-        has_cards = bool(paths)
-        self.send_deck_arrange_button.setEnabled(has_cards)
-        self.send_deck_upscale_button.setEnabled(has_cards)
+        self.send_deck_upscale_button.setEnabled(bool(paths))
         self._set_decklist_text("\n".join(lines))
 
     def _apply_decklist_entries(self, resolved_entries, record_undo=True):
@@ -1107,7 +1082,6 @@ class LibraryWorkflowMixin:
 
         if not entries:
             self._latest_deck_paths = []
-            self.send_deck_arrange_button.setEnabled(False)
             self.send_deck_upscale_button.setEnabled(False)
             self._apply_decklist_entries(
                 [], record_undo=record_undo
@@ -1135,7 +1109,6 @@ class LibraryWorkflowMixin:
         self._decklist_sync_superseded = False
         self._decklist_sync_record_undo = record_undo
         self._latest_deck_paths = []
-        self.send_deck_arrange_button.setEnabled(False)
         self.send_deck_upscale_button.setEnabled(False)
         self.library_decklist_editor.setEnabled(False)
         self.limitless_fetch_button.setEnabled(False)
@@ -1258,7 +1231,6 @@ class LibraryWorkflowMixin:
         )
         if not self._decklist_sync_record_undo:
             self._saved_project_data = self.project_data()
-        self.send_deck_arrange_button.setEnabled(bool(self._latest_deck_paths))
         self.send_deck_upscale_button.setEnabled(bool(self._latest_deck_paths))
         self.limitless_status.setText(
             "Decklist synced to Arrange; {} image(s) ready.".format(len(saved))
