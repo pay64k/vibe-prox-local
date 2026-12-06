@@ -35,11 +35,12 @@ class ProjectMixin:
         self.vars["card_preset"].setCurrentText("Poker / Standard (63 x 88 mm)")
         self.project_name.clear()
         self.project_description.clear()
-        self.project_decklist.clear()
+        self.library_decklist_editor.clear()
         self.project_decklist_url.clear()
         self._building = False
         self.cards = []
         self.project_path = None
+        self._loading_project = False
         self.page_index = 0
         self.history.clear()
         self.redo_history.clear()
@@ -122,20 +123,31 @@ class ProjectMixin:
             self.project_description.setPlainText(
                 data["project_description"] if isinstance(data.get("project_description"), str) else ""
             )
-            self.project_decklist.setPlainText(
+            self.library_decklist_editor.setPlainText(
                 data["decklist"] if isinstance(data.get("decklist"), str) else ""
             )
             self.project_decklist_url.setText(
                 data["decklist_url"] if isinstance(data.get("decklist_url"), str) else ""
             )
-            self._building = False
             self.cards = cards
             self.project_path = path
-            self._saved_project_data = copy.deepcopy(self.project_data())
             self.history.clear()
             self.redo_history.clear()
             self.refresh_cards()
             self.apply_theme()
+            self._building = False
+            self._saved_project_data = copy.deepcopy(self.project_data())
+            if self.library_decklist_editor.toPlainText().strip():
+                self._loading_project = True
+                try:
+                    self.sync_decklist_to_arranger()
+                finally:
+                    self._loading_project = False
+                if not self._library_import_active:
+                    self._saved_project_data = copy.deepcopy(self.project_data())
+            else:
+                self._sync_decklist_from_arranger()
+                self._saved_project_data = copy.deepcopy(self.project_data())
             if missing:
                 QMessageBox.warning(
                     self,
@@ -144,6 +156,7 @@ class ProjectMixin:
                 )
         except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
             self._building = False
+            self._loading_project = False
             QMessageBox.critical(self, "Could not open project", str(error))
 
     def project_data(self):
@@ -152,7 +165,7 @@ class ProjectMixin:
             "version": 1,
             "project_name": self.project_name.text(),
             "project_description": self.project_description.toPlainText(),
-            "decklist": self.project_decklist.toPlainText(),
+            "decklist": self.library_decklist_editor.toPlainText(),
             "decklist_url": self.project_decklist_url.text(),
             "settings": self.read_settings(),
             "cards": [

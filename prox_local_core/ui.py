@@ -82,6 +82,7 @@ class UIMixin:
     def _window_splitters(self):
         return (
             ("main", self.main_splitter),
+            ("decklist", self.decklist_splitter),
             ("library", self.library_splitter),
             ("library_preview", self.library_preview_splitter),
             ("upscaler", self.upscaler_splitter),
@@ -135,8 +136,8 @@ class UIMixin:
         console_panel = self._build_console_panel()
         self.workflow_tabs = QTabWidget()
         self.workflow_tabs.addTab(self._build_library_page(), "Library")
-        self.workflow_tabs.addTab(self._build_upscaler_page(), "Upscaler")
-        self.workflow_tabs.addTab(self._build_arranger_page(), "Arranger")
+        self.workflow_tabs.addTab(self._build_upscaler_page(), "Upscale")
+        self.workflow_tabs.addTab(self._build_arranger_page(), "Arrange")
         self.workflow_tabs.addTab(self._build_exporter_page(), "Exporter")
         self.workflow_tabs.tabBar().hide()
         for index in range(self.workflow_tabs.count()):
@@ -149,7 +150,14 @@ class UIMixin:
         self.main_splitter.setStretchFactor(0, 1)
         self.main_splitter.setStretchFactor(1, 0)
         self.main_splitter.setSizes([680, 110])
-        root_layout.addWidget(self.main_splitter, 1)
+        self.decklist_splitter = RoundedSplitter(Qt.Orientation.Horizontal)
+        self.decklist_splitter.addWidget(self._build_limitless_panel())
+        self.decklist_splitter.addWidget(self.main_splitter)
+        self.decklist_splitter.setCollapsible(0, False)
+        self.decklist_splitter.setStretchFactor(0, 0)
+        self.decklist_splitter.setStretchFactor(1, 1)
+        self.decklist_splitter.setSizes([300, 1030])
+        root_layout.addWidget(self.decklist_splitter, 1)
 
     def _build_app_header(self, parent_layout):
         header = AppHeader(objectName="AppHeader")
@@ -221,7 +229,7 @@ class UIMixin:
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.setContentsMargins(14, 14, 14, 14)
         brand_row = QHBoxLayout()
-        brand_row.addWidget(QLabel("ARRANGER", objectName="Eyebrow"))
+        brand_row.addWidget(QLabel("ARRANGE", objectName="Eyebrow"))
         brand_row.addStretch(1)
         self.library_summary = QLabel("0 designs")
         self.library_summary.setObjectName("Eyebrow")
@@ -294,8 +302,6 @@ class UIMixin:
         self.notebook.addTab(layout_tab, "Page")
         finish_tab = self._finish_tab()
         self.notebook.addTab(finish_tab, "Finish")
-        actions_tab = self._actions_tab()
-        self.notebook.addTab(actions_tab, "Actions")
         sidebar_layout.addWidget(self.notebook, 1)
 
         preview_panel = QFrame(objectName="PreviewPanel")
@@ -384,18 +390,14 @@ class UIMixin:
         outer.addWidget(scroll)
         return tab
 
-    def _actions_tab(self):
-        tab = QWidget()
-        outer = QVBoxLayout(tab)
-        outer.setContentsMargins(0, 0, 0, 0)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        content = QWidget()
-        layout = QVBoxLayout(content)
-        layout.setContentsMargins(10, 12, 10, 10)
-        layout.setSpacing(9)
-
+    def _build_project_controls(self):
+        controls = QWidget()
+        layout = QVBoxLayout(controls)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(5)
         layout.addWidget(QLabel("PROJECT ACTIONS", objectName="Eyebrow"))
+        actions = QGridLayout()
+        actions.setSpacing(6)
         for text, command, object_name in (
             ("New project", self.new_project, ""),
             ("Open project", self.open_project, ""),
@@ -405,31 +407,27 @@ class UIMixin:
             button = QPushButton(text)
             button.setObjectName(object_name)
             button.clicked.connect(command)
-            layout.addWidget(button)
-
-        metadata = QWidget()
-        metadata_layout = QFormLayout(metadata)
-        metadata_layout.setContentsMargins(0, 0, 0, 0)
-        metadata_layout.setHorizontalSpacing(12)
-        metadata_layout.setVerticalSpacing(9)
-        metadata_layout.addRow(QLabel("PROJECT DETAILS", objectName="Eyebrow"))
+            index = actions.count()
+            actions.addWidget(button, index // 2, index % 2)
+        layout.addLayout(actions)
+        layout.addWidget(QLabel("PROJECT DETAILS", objectName="Eyebrow"))
+        layout.addWidget(QLabel("Project name", objectName="Eyebrow"))
         self.project_name = QLineEdit()
-        metadata_layout.addRow("Project name", self.project_name)
+        self.project_name.setPlaceholderText("Project name")
+        layout.addWidget(self.project_name)
+        layout.addWidget(QLabel("Description", objectName="Eyebrow"))
         self.project_description = QTextEdit()
-        self.project_description.setFixedHeight(70)
-        metadata_layout.addRow("Description", self.project_description)
-        self.project_decklist = QTextEdit()
-        self.project_decklist.setFixedHeight(90)
-        metadata_layout.addRow("Decklist", self.project_decklist)
+        self.project_description.setFixedHeight(52)
+        self.project_description.setPlaceholderText("Project description")
+        layout.addWidget(self.project_description)
+        layout.addWidget(QLabel("Decklist URL", objectName="Eyebrow"))
         self.project_decklist_url = QLineEdit()
-        metadata_layout.addRow("Decklist URL", self.project_decklist_url)
-        layout.addWidget(metadata)
-        layout.addStretch(1)
-        self.status = self._status_label("READY", "Arranger")
+        self.project_decklist_url.setPlaceholderText("https://")
+        layout.addWidget(self.project_decklist_url)
+        self.status = self._status_label("READY", "Arrange")
+        self.status.setWordWrap(True)
         layout.addWidget(self.status)
-        scroll.setWidget(content)
-        outer.addWidget(scroll)
-        return tab
+        return controls
 
     @staticmethod
     def _form_group(title):

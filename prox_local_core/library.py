@@ -154,6 +154,7 @@ class CardLibraryMixin:
             self.card_tree.selectRow(target)
             self.card_tree.scrollToItem(self.card_tree.item(target, 0))
         self.redraw()
+        self._sync_decklist_from_arranger()
 
     def _upscaled_options_for_card(self, card):
         options = [("Original", None)]

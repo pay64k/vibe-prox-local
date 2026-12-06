@@ -43,6 +43,7 @@ class ProxLocalApp(
         self.cards = []
         self.page_index = 0
         self.project_path = None
+        self._loading_project = False
         self.history = []
         self.redo_history = []
         self._preview_cache = OrderedDict()

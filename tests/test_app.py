@@ -1,6 +1,7 @@
 import json
 import os
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -94,7 +95,7 @@ class DesktopAppTests(unittest.TestCase):
         self.window.settings["row_offsets"] = [0.0, 1.0, 2.0]
         self.window.project_name.setText("Friday Draft")
         self.window.project_description.setPlainText("Test deck")
-        self.window.project_decklist.setPlainText("1x Front\n2x Back")
+        self.window.library_decklist_editor.setPlainText("1x Front\n2x Back")
         self.window.project_decklist_url.setText("https://example.com/deck")
         self.window.vars["debug_mode"].setChecked(True)
         self.window.cards = [card]
@@ -108,7 +109,8 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(self.window.cards[0].count, 4)
         self.assertEqual(self.window.project_name.text(), "Friday Draft")
         self.assertEqual(self.window.project_description.toPlainText(), "Test deck")
-        self.assertEqual(self.window.project_decklist.toPlainText(), "1x Front\n2x Back")
+        expected_decklist = "@local 4 {}".format(json.dumps(os.path.abspath(card.path)))
+        self.assertEqual(self.window.library_decklist_editor.toPlainText(), expected_decklist)
         self.assertEqual(self.window.project_decklist_url.text(), "https://example.com/deck")
         self.assertEqual(self.window.settings["column_offsets"], [0.0, 1.0, 2.0])
         self.assertEqual(self.window.settings["row_offsets"], [0.0, 1.0, 2.0])
@@ -120,6 +122,71 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(len(self.window.cards), 1)
         self.window.redo()
         self.assertEqual(len(self.window.cards), 2)
+
+    def test_project_decklist_overrides_saved_arrangement_on_open(self):
+        stored_card = self.make_card("stored-arrangement.png")
+        decklist_card = self.make_card("decklist-source.png")
+        data = self.window.project_data()
+        data["cards"] = [
+            {"path": stored_card.path, "count": 1, "upscaled_path": None}
+        ]
+        data["decklist"] = "@local 2 {}".format(
+            json.dumps(os.path.abspath(decklist_card.path))
+        )
+        project_path = os.path.join(self.temp_dir.name, "source-of-truth.proxlocal.json")
+        with open(project_path, "w", encoding="utf-8") as file:
+            json.dump(data, file)
+
+        self.window._open_project_from(project_path)
+
+        self.assertEqual(len(self.window.cards), 1)
+        self.assertEqual(self.window.cards[0].path, decklist_card.path)
+        self.assertEqual(self.window.cards[0].count, 2)
+        self.assertEqual(self.window.history, [])
+        self.assertEqual(
+            self.window.library_decklist_editor.toPlainText(), data["decklist"]
+        )
+
+    def test_project_open_supersedes_an_inflight_decklist_sync(self):
+        fetched_path = self.window.card_library.root / "Limitless" / "in-flight.png"
+        fetched_path.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (500, 700), "red").save(fetched_path)
+        project_card = self.make_card("loaded-project-card.png")
+        data = self.window.project_data()
+        data["cards"] = []
+        data["decklist"] = "@local 2 {}".format(
+            json.dumps(os.path.abspath(project_card.path))
+        )
+        project_path = os.path.join(self.temp_dir.name, "new-project.proxlocal.json")
+        with open(project_path, "w", encoding="utf-8") as file:
+            json.dump(data, file)
+
+        release_fetch = threading.Event()
+
+        def wait_for_release(_card):
+            release_fetch.wait(timeout=5)
+            return fetched_path
+
+        with patch.object(
+            self.window.card_library,
+            "add_limitless_card",
+            side_effect=wait_for_release,
+        ):
+            self.window.library_decklist_editor.setPlainText("4 Duskull PRE 35")
+            self.wait_until(lambda: self.window._library_import_active)
+            self.window._open_project_from(project_path)
+            release_fetch.set()
+            self.wait_until(
+                lambda: not self.window._library_import_active
+                and len(self.window.cards) == 1
+                and self.window.cards[0].path == project_card.path
+            )
+
+        self.assertEqual(self.window.cards[0].count, 2)
+        self.assertEqual(self.window.history, [])
+        self.assertEqual(
+            self.window.library_decklist_editor.toPlainText(), data["decklist"]
+        )
 
     def test_project_persists_upscaled_image_reference(self):
         original = self.make_card("original.png")
@@ -199,7 +266,7 @@ class DesktopAppTests(unittest.TestCase):
         self.window.refresh_cards()
         self.window.project_name.setText("Modified project")
         self.window.project_description.setPlainText("Description")
-        self.window.project_decklist.setPlainText("1x Print")
+        self.window.library_decklist_editor.setPlainText("1x Print")
         self.window.project_decklist_url.setText("https://example.com/deck")
         self.window.settings["gap"] = 4.0
         self.window.vars["gap"].setText("4")
@@ -215,7 +282,7 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIsNone(self.window.project_path)
         self.assertEqual(self.window.project_name.text(), "")
         self.assertEqual(self.window.project_description.toPlainText(), "")
-        self.assertEqual(self.window.project_decklist.toPlainText(), "")
+        self.assertEqual(self.window.library_decklist_editor.toPlainText(), "")
         self.assertEqual(self.window.project_decklist_url.text(), "")
         self.assertEqual(self.window.settings["gap"], 0.0)
         self.assertFalse(self.window.project_is_dirty())
@@ -327,6 +394,8 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("READY", labels)
         self.assertIn("Print preview", labels)
         self.assertIn("Card library", labels)
+        self.assertIn("Project", labels)
+        self.assertIn("Decklist", labels)
         self.assertIn("Delete selected", labels)
         self.assertNotIn(
             "Scroll over the preview to change sheets; Ctrl+scroll to zoom.",
@@ -348,6 +417,14 @@ class DesktopAppTests(unittest.TestCase):
             self.assertIn("Zoom out", preview_button_labels)
             self.assertIn("Reset zoom", preview_button_labels)
         library_actions = self.window.workflow_tabs.widget(0).layout().itemAt(1).layout()
+        decklist_panel = self.window.library_decklist_editor.parentWidget()
+        self.assertEqual(decklist_panel.objectName(), "Sidebar")
+        self.assertIs(decklist_panel, self.window.decklist_splitter.widget(0))
+        self.assertTrue(self.window.library_decklist_editor.isVisible())
+        self.assertIs(self.window.limitless_fetch_button.parentWidget(), decklist_panel)
+        self.assertIs(self.window.send_deck_upscale_button.parentWidget(), decklist_panel)
+        self.assertIs(self.window.send_deck_arrange_button.parentWidget(), decklist_panel)
+        self.assertNotIn("Import Limitless decklist", labels)
         self.assertNotIn(self.window.library_delete_button, [
             library_actions.itemAt(index).widget()
             for index in range(library_actions.count())
@@ -372,7 +449,9 @@ class DesktopAppTests(unittest.TestCase):
             self.window.library_send_arranger.parentWidget(),
             self.window.library_delete_button.parentWidget(),
         )
-        self.assertIn("Upscaler queue", labels)
+        self.assertIn("Upscale queue", labels)
+        self.assertIn("Send to upscale", labels)
+        self.assertIn("Send to arrange", labels)
         self.assertNotIn("PDF exporter", labels)
         self.assertFalse(
             any(label.startswith("Export the arranged cards") for label in labels)
@@ -392,11 +471,14 @@ class DesktopAppTests(unittest.TestCase):
         self.assertNotIn("Set card back…", labels)
         self.assertIn("Cut lines", labels)
         cards_tab = self.window.notebook.widget(0)
-        actions_tab = self.window.notebook.widget(3)
         cards_buttons = {
             button.text(): button for button in cards_tab.findChildren(QPushButton)
         }
-        action_buttons = {button.text() for button in actions_tab.findChildren(QPushButton)}
+        project_panel = self.window.decklist_splitter.widget(0)
+        project_buttons = {
+            button.text()
+            for button in project_panel.findChildren(QPushButton)
+        }
         preview_panel = self.window.canvas.parentWidget()
         preview_buttons = {
             button.text(): button for button in preview_panel.findChildren(QPushButton)
@@ -407,15 +489,37 @@ class DesktopAppTests(unittest.TestCase):
         }
         self.assertIn("Add cards", cards_buttons)
         self.assertIn("Add folder", cards_buttons)
-        self.assertNotIn("Add cards", action_buttons)
-        self.assertNotIn("Add folder", action_buttons)
-        self.assertNotIn("Export PDF", action_buttons)
+        self.assertIn("New project", project_buttons)
+        self.assertIn("Open project", project_buttons)
+        self.assertIn("Save project", project_buttons)
+        self.assertIn("Save project as", project_buttons)
+        self.assertNotIn("Add cards", project_buttons)
+        self.assertNotIn("Add folder", project_buttons)
+        self.assertNotIn("Export PDF", project_buttons)
+        self.assertEqual(self.window.notebook.count(), 3)
+        self.assertFalse(hasattr(self.window, "project_decklist"))
         self.assertIn("Export PDF", exporter_buttons)
         self.assertEqual(exporter_buttons["Export PDF"].objectName(), "PrimaryButton")
         self.assertEqual(
             [self.window.workflow_tabs.tabText(index) for index in range(4)],
-            ["Library", "Upscaler", "Arranger", "Exporter"],
+            ["Library", "Upscale", "Arrange", "Exporter"],
         )
+        for index in range(self.window.workflow_tabs.count()):
+            self.window.workflow_tabs.setCurrentIndex(index)
+            self.qt_app.processEvents()
+            self.assertTrue(self.window.library_decklist_editor.isVisible())
+            self.assertTrue(project_panel.isVisible())
+            self.assertTrue(self.window.project_name.isVisible())
+            self.assertTrue(self.window.project_description.isVisible())
+            self.assertTrue(self.window.project_decklist_url.isVisible())
+            self.assertTrue(self.window.status.isVisible())
+            self.assertTrue(
+                all(
+                    button.isVisible()
+                    for button in project_panel.findChildren(QPushButton)
+                )
+            )
+        self.window.workflow_tabs.setCurrentIndex(0)
         self.assertNotIn("←  Previous", preview_buttons)
         self.assertNotIn("Next  →", preview_buttons)
         self.assertNotIn("DRAG CARDS TO REORDER", labels)
@@ -437,7 +541,15 @@ class DesktopAppTests(unittest.TestCase):
         brand_mark = self.window.brand_header.findChild(QLabel, "BrandMark")
         self.assertLess(
             root_layout.indexOf(self.window.brand_header),
-            root_layout.indexOf(self.window.main_splitter),
+            root_layout.indexOf(self.window.decklist_splitter),
+        )
+        self.assertIs(
+            self.window.main_splitter.parentWidget(),
+            self.window.decklist_splitter,
+        )
+        self.assertEqual(
+            self.window.library_decklist_editor.parentWidget().height(),
+            self.window.decklist_splitter.height(),
         )
         self.assertLess(
             self.window.workflow_tab_bar.width(),
@@ -506,12 +618,13 @@ class DesktopAppTests(unittest.TestCase):
                 for splitter in splitters
             )
         )
+        self.assertFalse(self.window.decklist_splitter.isCollapsible(0))
         horizontal_splitters = [
             splitter
             for splitter in self.window.findChildren(QSplitter)
             if splitter.orientation() == Qt.Orientation.Horizontal
         ]
-        self.assertEqual(len(horizontal_splitters), 4)
+        self.assertEqual(len(horizontal_splitters), 5)
         self.assertTrue(
             all(
                 isinstance(splitter, RoundedSplitter)
@@ -527,8 +640,8 @@ class DesktopAppTests(unittest.TestCase):
 
         updates = (
             (self.window.library_status, "Library message"),
-            (self.window.upscale_status, "Upscaler message"),
-            (self.window.status, "Arranger message"),
+            (self.window.upscale_status, "Upscale message"),
+            (self.window.status, "Arrange message"),
             (self.window.export_status, "Exporter message"),
         )
         for label, message in updates:
@@ -537,8 +650,8 @@ class DesktopAppTests(unittest.TestCase):
         log = self.window.console_log.toPlainText()
         for tab_name, message in (
             ("Library", "Library message"),
-            ("Upscaler", "Upscaler message"),
-            ("Arranger", "Arranger message"),
+            ("Upscale", "Upscale message"),
+            ("Arrange", "Arrange message"),
             ("Exporter", "Exporter message"),
         ):
             self.assertIn("[{}] {}".format(tab_name, message), log)
@@ -642,6 +755,7 @@ class DesktopAppTests(unittest.TestCase):
     def test_window_and_splitter_sizes_restore_from_ui_settings(self):
         self.window.resize(1040, 740)
         self.window.main_splitter.setSizes([520, 140])
+        self.window.decklist_splitter.setSizes([280, 740])
         self.window.library_splitter.setSizes([650, 330])
         self.window.library_preview_splitter.setSizes([360, 240])
         self.window.upscaler_splitter.setSizes([680, 300])
@@ -657,6 +771,7 @@ class DesktopAppTests(unittest.TestCase):
             self.assertEqual(restored.size(), self.window.size())
             for name in (
                 "main_splitter",
+                "decklist_splitter",
                 "library_splitter",
                 "library_preview_splitter",
                 "upscaler_splitter",
@@ -1284,6 +1399,100 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(len(self.window.cards), 1)
         self.assertEqual(self.window.cards[0].path, str(original))
         self.assertEqual(self.window.cards[0].upscaled_path, str(output))
+        self.assertEqual(
+            self.window.library_decklist_editor.toPlainText(),
+            "@local 1 {}".format(json.dumps(os.path.abspath(original))),
+        )
+
+    def test_fetched_deck_buttons_send_cards_to_upscale_then_arrange(self):
+        source = self.make_card("limitless-card.png")
+        original = self.window.card_library.add_manual_images([Path(source.path)])[0]
+        key = os.path.normcase(os.path.abspath(original))
+        self.window.library_decklist_editor.setPlainText(
+            "@local 4 {}".format(json.dumps(os.path.abspath(original)))
+        )
+        self.window.sync_decklist_to_arranger()
+        self.assertEqual(self.window.cards[0].count, 4)
+        self.assertEqual(self.window._latest_deck_paths, [Path(original)])
+
+        self.window.send_deck_upscale_button.click()
+        self.assertEqual(self.window.workflow_tabs.currentIndex(), 1)
+        self.assertEqual(self.window._upscale_queue_paths, [original])
+
+        output = self.window.card_library.output_path_for(original)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (2000, 2800), "blue").save(output)
+        self.window.send_deck_arrange_button.click()
+        self.assertEqual(self.window.workflow_tabs.currentIndex(), 2)
+        self.assertEqual(len(self.window.cards), 1)
+        self.assertEqual(self.window.cards[0].path, str(original))
+        self.assertEqual(self.window.cards[0].count, 4)
+        self.assertEqual(self.window.cards[0].upscaled_path, str(output))
+
+    def test_decklist_and_arranger_stay_synchronized_for_local_images(self):
+        card = self.make_card("local-card.png")
+        row = "@local 3 {}".format(json.dumps(os.path.abspath(card.path)))
+        self.window.library_decklist_editor.setPlainText(row)
+        self.assertFalse(self.window.send_deck_arrange_button.isEnabled())
+        self.assertFalse(self.window.send_deck_upscale_button.isEnabled())
+        self.wait_until(lambda: len(self.window.cards) == 1)
+
+        self.assertEqual(self.window.cards[0].path, card.path)
+        self.assertEqual(self.window.cards[0].count, 3)
+        self.assertEqual(self.window.project_data()["decklist"], row)
+
+        self.window.cards[0].count = 5
+        self.window.refresh_cards()
+        expected = "@local 5 {}".format(json.dumps(os.path.abspath(card.path)))
+        self.assertEqual(self.window.library_decklist_editor.toPlainText(), expected)
+        self.assertEqual(self.window.project_data()["decklist"], expected)
+
+    def test_invalid_decklist_keeps_current_arrangement(self):
+        card = self.make_card("existing-card.png")
+        self.window.cards = [card]
+        self.window.refresh_cards()
+        self.window.library_decklist_editor.setPlainText("not a valid card row")
+        self.wait_until(
+            lambda: self.window.limitless_status.text().startswith("Decklist not synced:")
+        )
+
+        self.assertEqual(len(self.window.cards), 1)
+        self.assertEqual(self.window.cards[0].path, card.path)
+        self.assertEqual(
+            self.window.project_data()["decklist"], "not a valid card row"
+        )
+
+    def test_limitless_panel_fetches_and_enables_deck_actions(self):
+        original = (
+            self.window.card_library.root
+            / "Limitless"
+            / "originals"
+            / "Duskull-PRE-35.png"
+        )
+        original.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (500, 700), "red").save(original)
+        self.window.library_decklist_editor.setPlainText("4 Duskull PRE 35")
+
+        with patch.object(
+            self.window.card_library,
+            "add_limitless_card",
+            return_value=original,
+        ):
+            self.wait_until(lambda: self.window._library_import_active)
+            self.assertTrue(self.window.limitless_cancel_button.isEnabled())
+            self.wait_until(
+                lambda: not self.window._library_import_active
+                and len(self.window.cards) == 1
+            )
+
+        self.assertEqual(self.window._latest_deck_paths, [original])
+        self.assertEqual(self.window._library_quantity_by_path[
+            os.path.normcase(os.path.abspath(original))
+        ], 4)
+        self.assertTrue(self.window.send_deck_upscale_button.isEnabled())
+        self.assertTrue(self.window.send_deck_arrange_button.isEnabled())
+        self.assertEqual(self.window.cards[0].count, 4)
+        self.assertIn("1 image(s) synchronized", self.window.library_status.text())
 
     def test_invalid_layout_is_reported_in_status(self):
         self.window.vars["card_width"].setText("999999")

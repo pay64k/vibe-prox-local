@@ -69,7 +69,7 @@ class UpscalerWorkflowMixin:
         queue_layout.setContentsMargins(15, 14, 15, 12)
         queue_layout.setSpacing(10)
         header = QHBoxLayout()
-        header.addWidget(QLabel("Upscaler queue", objectName="SectionTitle"))
+        header.addWidget(QLabel("Upscale queue", objectName="SectionTitle"))
         header.addStretch(1)
         self.upscale_count = QLabel("0 images", objectName="Eyebrow")
         header.addWidget(self.upscale_count)
@@ -104,7 +104,7 @@ class UpscalerWorkflowMixin:
         self.install_ai_button = QPushButton("Install CPU AI (~345 MB)")
         self.install_ai_button.clicked.connect(self.install_upscale_ai)
         controls_layout.addWidget(self.install_ai_button)
-        self.ai_install_status = self._status_label("", "Upscaler")
+        self.ai_install_status = self._status_label("", "Upscale")
         self.ai_install_status.setWordWrap(True)
         controls_layout.addWidget(self.ai_install_status)
 
@@ -128,7 +128,7 @@ class UpscalerWorkflowMixin:
         buttons.addWidget(self.upscale_start_button)
         controls_layout.addLayout(buttons)
         self.upscale_status = self._status_label(
-            "Choose images from the Library tab to build the queue.", "Upscaler"
+            "Choose images from the Library tab to build the queue.", "Upscale"
         )
         self.upscale_status.setWordWrap(True)
         controls_layout.addWidget(self.upscale_status)
