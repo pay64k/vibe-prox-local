@@ -75,6 +75,12 @@ class DesktopAppTests(unittest.TestCase):
             time.sleep(0.005)
         self.qt_app.processEvents()
 
+    def assert_same_path(self, actual, expected):
+        self.assertTrue(
+            os.path.samefile(actual, expected),
+            "{} and {} do not refer to the same file".format(actual, expected),
+        )
+
     def send_wheel(self, widget, delta, modifiers):
         position = QPointF(widget.rect().center())
         event = QWheelEvent(
@@ -108,7 +114,7 @@ class DesktopAppTests(unittest.TestCase):
         self.window.cards.clear()
         self.window._open_project_from(project_path)
         self.assertEqual(len(self.window.cards), 1)
-        self.assertEqual(self.window.cards[0].path, card.path)
+        self.assert_same_path(self.window.cards[0].path, card.path)
         self.assertEqual(self.window.cards[0].count, 4)
         self.assertEqual(self.window.project_name.text(), "Friday Draft")
         self.assertEqual(self.window.project_description.toPlainText(), "Test deck")
@@ -144,7 +150,7 @@ class DesktopAppTests(unittest.TestCase):
         self.window._open_project_from(project_path)
 
         self.assertEqual(len(self.window.cards), 1)
-        self.assertEqual(self.window.cards[0].path, decklist_card.path)
+        self.assert_same_path(self.window.cards[0].path, decklist_card.path)
         self.assertEqual(self.window.cards[0].count, 2)
         self.assertEqual(self.window.history, [])
         self.assertEqual(
@@ -183,7 +189,9 @@ class DesktopAppTests(unittest.TestCase):
             self.wait_until(
                 lambda: not self.window._library_import_active
                 and len(self.window.cards) == 1
-                and self.window.cards[0].path == project_card.path
+                and os.path.samefile(
+                    self.window.cards[0].path, project_card.path
+                )
             )
 
         self.assertEqual(self.window.cards[0].count, 2)
@@ -203,7 +211,7 @@ class DesktopAppTests(unittest.TestCase):
         self.window.cards.clear()
         self.window._open_project_from(project_path)
 
-        self.assertEqual(self.window.cards[0].path, original.path)
+        self.assert_same_path(self.window.cards[0].path, original.path)
         self.assertEqual(self.window.cards[0].count, 2)
         self.assertEqual(self.window.cards[0].upscaled_path, upscaled.path)
 
@@ -1533,7 +1541,7 @@ class DesktopAppTests(unittest.TestCase):
         self.assertFalse(self.window.send_deck_upscale_button.isEnabled())
         self.wait_until(lambda: len(self.window.cards) == 1)
 
-        self.assertEqual(self.window.cards[0].path, card.path)
+        self.assert_same_path(self.window.cards[0].path, card.path)
         self.assertEqual(self.window.cards[0].count, 3)
         self.assertEqual(self.window.project_data()["decklist"], row)
 
