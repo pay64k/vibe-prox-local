@@ -100,6 +100,7 @@ class DesktopAppTests(unittest.TestCase):
         self.window.library_decklist_editor.setPlainText("1x Front\n2x Back")
         self.window.project_decklist_url.setText("https://example.com/deck")
         self.window.vars["debug_mode"].setChecked(True)
+        self.window.vars["partial_cut_marks"].setChecked(False)
         self.window.cards = [card]
         self.window.refresh_cards()
         project_path = os.path.join(self.temp_dir.name, "deck.proxlocal.json")
@@ -117,6 +118,7 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(self.window.settings["column_offsets"], [0.0, 1.0, 2.0])
         self.assertEqual(self.window.settings["row_offsets"], [0.0, 1.0, 2.0])
         self.assertTrue(self.window.settings["debug_mode"])
+        self.assertFalse(self.window.settings["partial_cut_marks"])
 
         self.window.duplicate_selected()
         self.assertEqual(len(self.window.cards), 2)
@@ -238,6 +240,7 @@ class DesktopAppTests(unittest.TestCase):
         self.assertFalse(self.window.settings["cut_lines"])
         self.assertEqual(self.window.settings["cut_line_width"], 12)
         self.assertFalse(self.window.settings["debug_mode"])
+        self.assertTrue(self.window.settings["partial_cut_marks"])
         self.assertNotIn("dark_mode", self.window.settings)
         self.assertEqual(self.window.colors["background"], "#11151b")
 

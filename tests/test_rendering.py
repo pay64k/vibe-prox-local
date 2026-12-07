@@ -35,6 +35,7 @@ class RenderingTests(unittest.TestCase):
         self.assertEqual(DEFAULTS["row_offsets"], [])
         self.assertEqual(DEFAULTS["bleed"], 1.0)
         self.assertEqual(DEFAULTS["dpi"], 1200)
+        self.assertTrue(DEFAULTS["partial_cut_marks"])
         layout = layout_for(DEFAULTS, 20)
         self.assertEqual(layout["capacity"], 9)
         self.assertEqual(layout["pages"], 3)
@@ -242,6 +243,131 @@ class RenderingTests(unittest.TestCase):
 
         self.assertEqual(page.getpixel(artwork_sample), (190, 40, 50))
         self.assertEqual(page.getpixel((first_card_x - 1, 0)), (0, 0, 0))
+
+    def test_last_row_cut_lines_continue_to_page_bottom_for_all_columns(self):
+        settings = dict(DEFAULTS, bleed=0.0, cut_line_width=1, partial_cut_marks=False)
+        layout = layout_for(settings, 4)
+        cards = [(Card(self.card_path), 1)] * 4
+        page = render_page(settings, layout, cards, dpi=25.4)
+        card_height = round(settings["card_height"])
+        start_y = round(layout["row_positions"][1]) - 1
+
+        for column, column_position in enumerate(layout["column_positions"]):
+            x = round(column_position) + round(settings["card_width"]) + 1
+            sample = page.getpixel((x, start_y + card_height // 2))
+            if column == 0:
+                self.assertEqual(sample, (255, 255, 255))
+            else:
+                self.assertEqual(sample, (0, 0, 0))
+            self.assertEqual(page.getpixel((x, page.height - 1)), (0, 0, 0))
+
+    def test_last_row_cut_lines_do_not_cross_card_bleed(self):
+        settings = dict(
+            DEFAULTS,
+            bleed=1.5,
+            cut_line_width=1,
+            dpi=96,
+            partial_cut_marks=False,
+        )
+        layout = layout_for(settings, 9)
+        cards = [(Card(self.card_path), 1)] * 9
+        page = render_page(settings, layout, cards, dpi=96)
+        row = layout["rows"] - 1
+        x = (
+            round(layout["column_positions"][0] * 96 / 25.4)
+            + round(layout["bleed"] * 96 / 25.4)
+            + round(settings["card_width"] * 96 / 25.4)
+            + 1
+        )
+        y = (
+            round(layout["row_positions"][row] * 96 / 25.4)
+            + round(layout["bleed"] * 96 / 25.4)
+            + round(settings["card_height"] * 96 / 25.4) // 2
+        )
+
+        self.assertEqual(page.getpixel((x, y)), (190, 40, 50))
+
+    def test_partial_corner_cut_marks_only_appear_at_sheet_corners(self):
+        settings = dict(
+            DEFAULTS,
+            bleed=0.0,
+            cut_lines=True,
+            cut_line_width=1,
+            partial_cut_marks=True,
+        )
+        layout = layout_for(settings, 9)
+        cards = [(Card(self.card_path), 1)] * 9
+
+        page = render_page(settings, layout, cards, dpi=25.4)
+        first_x = round(layout["column_positions"][0])
+        first_y = round(layout["row_positions"][0])
+        second_x = round(layout["column_positions"][1])
+        first_mark_x = first_x - 1
+        first_mark_y = first_y - 1
+        last_mark_x = (
+            round(layout["column_positions"][2])
+            + round(settings["card_width"])
+            + 1
+        )
+        self.assertEqual(page.getpixel((first_mark_x, 0)), (0, 0, 0))
+        self.assertEqual(page.getpixel((0, first_mark_y)), (0, 0, 0))
+        self.assertEqual(page.getpixel((first_mark_x, first_mark_y)), (0, 0, 0))
+        self.assertEqual(page.getpixel((first_mark_x, first_mark_y + 4)), (0, 255, 0))
+        self.assertEqual(page.getpixel((first_mark_x, first_mark_y + 7)), (255, 255, 255))
+        self.assertEqual(page.getpixel((first_mark_x + 4, first_mark_y)), (0, 255, 0))
+        self.assertEqual(page.getpixel((first_mark_x + 7, first_mark_y)), (255, 255, 255))
+        self.assertEqual(page.getpixel((last_mark_x, 0)), (0, 0, 0))
+        self.assertEqual(page.getpixel((page.width - 1, first_mark_y)), (0, 0, 0))
+        self.assertEqual(page.getpixel((second_x - 1, first_y + 3)), (255, 255, 255))
+        self.assertEqual(page.getpixel((last_mark_x, first_mark_y + 4)), (0, 255, 0))
+        self.assertEqual(page.getpixel((last_mark_x - 4, first_mark_y)), (0, 255, 0))
+        bottom_y = round(
+            layout["row_positions"][2] + settings["card_height"]
+        )
+        bottom_mark_y = bottom_y + 1
+        self.assertEqual(page.getpixel((first_mark_x, page.height - 1)), (0, 0, 0))
+        self.assertEqual(page.getpixel((0, bottom_mark_y)), (0, 0, 0))
+        self.assertEqual(page.getpixel((last_mark_x, page.height - 1)), (0, 0, 0))
+        self.assertEqual(page.getpixel((page.width - 1, bottom_mark_y)), (0, 0, 0))
+        self.assertEqual(page.getpixel((first_mark_x, bottom_mark_y - 4)), (0, 255, 0))
+        self.assertEqual(page.getpixel((first_mark_x + 4, bottom_mark_y)), (0, 255, 0))
+        self.assertEqual(page.getpixel((last_mark_x, bottom_mark_y - 4)), (0, 255, 0))
+        self.assertEqual(page.getpixel((last_mark_x - 4, bottom_mark_y)), (0, 255, 0))
+
+        disabled_page = render_page(
+            dict(settings, partial_cut_marks=False),
+            layout,
+            cards,
+            dpi=25.4,
+        )
+        self.assertEqual(disabled_page.getpixel((first_x, first_y + 4)), (190, 40, 50))
+
+    def test_partial_corner_marks_include_corner_above_incomplete_row(self):
+        settings = dict(
+            DEFAULTS,
+            bleed=0.0,
+            cut_lines=False,
+            cut_line_width=1,
+            partial_cut_marks=True,
+        )
+        layout = layout_for(settings, 7)
+        cards = [(Card(self.card_path), 1)] * 7
+        page = render_page(settings, layout, cards, dpi=25.4)
+
+        row, column = 1, 2
+        x = (
+            round(layout["column_positions"][column])
+            + round(settings["card_width"])
+            + 1
+        )
+        y = (
+            round(layout["row_positions"][row])
+            + round(settings["card_height"])
+            + 1
+        )
+
+        self.assertEqual(page.getpixel((x - 4, y)), (0, 255, 0))
+        self.assertEqual(page.getpixel((x, y - 4)), (0, 255, 0))
 
     def test_cut_line_width_tracks_card_edge_in_output_pixels(self):
         page = Image.new("RGB", (300, 300), "white")

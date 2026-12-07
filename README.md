@@ -8,7 +8,7 @@ Prox Local is a PySide6 desktop application for arranging local card images into
 - Save As suggests a normalized filename from the project name.
 - Unsaved changes are confirmed before opening another project or exiting.
 - Set copy counts and arrange cards in a live sheet preview.
-- Adjust card and paper sizes, spacing, bleed, cut lines, and other print settings.
+- Adjust card and paper sizes, spacing, bleed, cut lines, and other print settings. Black cut lines continue to the page edge, skipping occupied cards and running through empty slots. Default-on lime-green marks prolong them 5 mm onto exposed card corners, including corners above incomplete rows, and can be toggled in Arrange → Finish.
 - Save and reopen projects, or export print-ready PDFs.
 - PDF export suggests the saved project filename as the PDF basename. Unsaved projects suggest `unsaved-project.pdf`.
 - Use the main **Library**, **Upscale**, **Arrange**, and **Exporter** tabs to move images through the print workflow.
