@@ -418,7 +418,7 @@ class DesktopAppTests(unittest.TestCase):
         self.assertNotIn("1 image(s) loaded", labels)
         self.assertNotIn("0 designs", labels)
         self.assertNotIn("Ready to export.", labels)
-        self.assertIn("Delete selected", labels)
+        self.assertNotIn("Delete selected", labels)
         self.assertNotIn(
             "Scroll over the preview to change sheets; Ctrl+scroll to zoom.",
             labels,
@@ -438,7 +438,6 @@ class DesktopAppTests(unittest.TestCase):
             self.assertIn("Zoom in", preview_button_labels)
             self.assertIn("Zoom out", preview_button_labels)
             self.assertIn("Reset zoom", preview_button_labels)
-        library_actions = self.window.workflow_tabs.widget(0).layout().itemAt(1).layout()
         decklist_panel = self.window.library_decklist_editor.parentWidget()
         self.assertEqual(decklist_panel.objectName(), "Sidebar")
         self.assertIs(decklist_panel, self.window.decklist_splitter.widget(0))
@@ -448,33 +447,18 @@ class DesktopAppTests(unittest.TestCase):
         self.assertNotIn("Send to arrange", labels)
         self.assertFalse(hasattr(self.window, "send_deck_arrange_button"))
         self.assertNotIn("Import Limitless decklist", labels)
-        self.assertNotIn(self.window.library_delete_button, [
-            library_actions.itemAt(index).widget()
-            for index in range(library_actions.count())
-        ])
-        self.assertIs(
-            self.window.library_delete_button.parentWidget(),
-            self.window.library_splitter.widget(1),
-        )
-        self.assertIs(
-            self.window.library_open_original.parentWidget(),
-            self.window.library_delete_button.parentWidget(),
-        )
-        self.assertIs(
-            self.window.library_open_upscaled.parentWidget(),
-            self.window.library_delete_button.parentWidget(),
-        )
-        self.assertIs(
-            self.window.library_send_upscaler.parentWidget(),
-            self.window.library_delete_button.parentWidget(),
-        )
-        self.assertIs(
-            self.window.library_add_to_decklist.parentWidget(),
-            self.window.library_delete_button.parentWidget(),
+        self.assertFalse(hasattr(self.window, "library_delete_button"))
+        self.assertFalse(hasattr(self.window, "library_open_original"))
+        self.assertFalse(hasattr(self.window, "library_open_upscaled"))
+        self.assertFalse(hasattr(self.window, "library_send_upscaler"))
+        self.assertFalse(hasattr(self.window, "library_add_to_decklist"))
+        self.assertEqual(
+            self.window.library_grid.contextMenuPolicy(),
+            Qt.ContextMenuPolicy.CustomContextMenu,
         )
         self.assertIn("Upscale queue", labels)
         self.assertIn("Send to upscale", labels)
-        self.assertIn("Add to decklist", labels)
+        self.assertNotIn("Add to decklist", labels)
         self.assertNotIn("PDF exporter", labels)
         self.assertFalse(
             any(label.startswith("Export the arranged cards") for label in labels)
@@ -1452,13 +1436,12 @@ class DesktopAppTests(unittest.TestCase):
         Image.new("RGB", (2000, 2800), "blue").save(output)
         self.window._refresh_library_grid(original)
         self.window.library_grid.setCurrentRow(0)
-        self.assertTrue(self.window.library_delete_button.isEnabled())
 
         with patch(
             "prox_local_core.library_workflow.QMessageBox.question",
             return_value=QMessageBox.StandardButton.No,
         ) as confirm:
-            self.window.library_delete_button.click()
+            self.window.delete_selected_library_images()
 
         confirm.assert_called_once()
         self.assertIn("cannot be undone", confirm.call_args.args[2])
@@ -1470,12 +1453,61 @@ class DesktopAppTests(unittest.TestCase):
             "prox_local_core.library_workflow.QMessageBox.question",
             return_value=QMessageBox.StandardButton.Yes,
         ):
-            self.window.library_delete_button.click()
+            self.window.delete_selected_library_images()
 
         self.assertFalse(original.exists())
         self.assertFalse(output.exists())
         self.assertEqual(self.window.library_grid.count(), 0)
-        self.assertFalse(self.window.library_delete_button.isEnabled())
+
+    def test_library_context_menu_actions_order_selection_and_availability(self):
+        first = self.make_card("first-library-context.png")
+        second = self.make_card("second-library-context.png", color="blue")
+        originals = self.window.card_library.add_manual_images(
+            [Path(first.path), Path(second.path)]
+        )
+        output = self.window.card_library.output_path_for(originals[1])
+        output.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (20, 28), "blue").save(output)
+        self.window._refresh_library_grid()
+
+        first_item = self.window.library_grid.item(0)
+        second_item = self.window.library_grid.item(1)
+        first_item.setSelected(True)
+        second_item.setSelected(True)
+        menu = self.window._library_context_menu(second_item)
+        actions = menu.actions()
+
+        self.assertEqual(
+            [action.text() for action in actions],
+            ["Add to decklist", "Upscale", "Delete", "Open original", "Open upscaled"],
+        )
+        self.assertEqual(
+            {Path(item.data(Qt.ItemDataRole.UserRole)) for item in self.window.library_grid.selectedItems()},
+            set(originals),
+        )
+        self.assertTrue(actions[3].isEnabled())
+        self.assertTrue(actions[4].isEnabled())
+
+        with patch.object(
+            self.window, "add_library_to_decklist"
+        ) as add_to_decklist, patch.object(
+            self.window, "send_library_to_upscaler"
+        ) as upscale, patch.object(
+            self.window, "delete_selected_library_images"
+        ) as delete, patch.object(
+            self.window, "open_library_original"
+        ) as open_original, patch.object(
+            self.window, "open_library_upscaled"
+        ) as open_upscaled:
+            menu = self.window._library_context_menu(second_item)
+            for action in menu.actions():
+                action.trigger()
+
+        add_to_decklist.assert_called_once()
+        upscale.assert_called_once()
+        delete.assert_called_once()
+        open_original.assert_called_once()
+        open_upscaled.assert_called_once()
 
     def test_library_image_queues_for_upscale_and_arranger_uses_saved_upscale(self):
         source = self.make_card("library-card.png")
@@ -1509,7 +1541,7 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(self.window._upscale_queue_paths[0], original)
 
         self.window.workflow_tabs.setCurrentIndex(0)
-        self.window.library_add_to_decklist.click()
+        self.window.add_library_to_decklist()
         self.assertEqual(self.window.workflow_tabs.currentIndex(), 0)
         self.assertEqual(len(self.window.cards), 1)
         self.assertEqual(self.window.cards[0].path, str(original))
@@ -1637,6 +1669,11 @@ class DesktopAppTests(unittest.TestCase):
         self.window.cards = [self.make_card("print.png", size=(300, 400))]
         self.window.refresh_cards()
         output = os.path.join(self.temp_dir.name, "output.pdf")
+        dialog_patch = patch.object(
+            self.window, "_show_export_complete_dialog"
+        )
+        show_dialog = dialog_patch.start()
+        self.addCleanup(dialog_patch.stop)
         with patch(
             "prox_local_core.exporting.QMessageBox.question",
             return_value=QMessageBox.StandardButton.Yes,
@@ -1646,5 +1683,6 @@ class DesktopAppTests(unittest.TestCase):
         ):
             self.window.export_pdf()
         self.wait_until(lambda: self.window.status.text().startswith("PDF exported:"))
+        show_dialog.assert_called_once_with(output)
         with open(output, "rb") as file:
             self.assertTrue(file.read(5).startswith(b"%PDF"))

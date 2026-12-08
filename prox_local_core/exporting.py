@@ -4,7 +4,8 @@ import tempfile
 import threading
 
 from PIL import Image
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QTimer, QUrl, Qt
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog
 
 from .config import MM_PER_INCH, layout_for
@@ -18,6 +19,32 @@ class _ExportCancelled(Exception):
 
 
 class ExportMixin:
+    def _show_export_complete_dialog(self, path):
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("PDF exported")
+        dialog.setText("PDF exported successfully:\n{}".format(path))
+        open_file_button = dialog.addButton("Open file", QMessageBox.ButtonRole.AcceptRole)
+        open_folder_button = dialog.addButton("Open folder", QMessageBox.ButtonRole.AcceptRole)
+        dialog.addButton("OK", QMessageBox.ButtonRole.AcceptRole)
+        dialog.exec()
+
+        clicked_button = dialog.clickedButton()
+        if clicked_button == open_file_button:
+            target = os.path.abspath(path)
+            description = "the exported PDF"
+        elif clicked_button == open_folder_button:
+            target = os.path.dirname(os.path.abspath(path))
+            description = "the export folder"
+        else:
+            return
+
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(target)):
+            QMessageBox.critical(
+                self,
+                "Could not open location",
+                "Could not open {}:\n{}".format(description, target),
+            )
+
     def suggested_pdf_filename(self):
         if not getattr(self, "project_path", None):
             return "unsaved-project.pdf"
@@ -208,7 +235,7 @@ class ExportMixin:
             except Exception as error:
                 export_events.put(("error", str(error)))
             else:
-                export_events.put(("done", os.path.basename(path)))
+                export_events.put(("done", path))
 
         def poll_export():
             try:
@@ -222,8 +249,10 @@ class ExportMixin:
             progress_timer.stop()
             progress_dialog.close()
             if event == "done":
-                self.status.setText("PDF exported: {}".format(value))
-                self.export_status.setText("PDF exported: {}".format(value))
+                basename = os.path.basename(value)
+                self.status.setText("PDF exported: {}".format(basename))
+                self.export_status.setText("PDF exported: {}".format(basename))
+                self._show_export_complete_dialog(value)
             elif event == "cancelled":
                 self.status.setText("PDF export cancelled")
                 self.export_status.setText("PDF export cancelled")

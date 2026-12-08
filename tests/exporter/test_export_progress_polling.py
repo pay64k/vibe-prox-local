@@ -10,6 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pymupdf
 from PIL import Image
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog, QPushButton
 
 from prox_local_core.app import ProxLocalApp
@@ -65,6 +66,11 @@ class ExportProgressPollingTests(unittest.TestCase):
             "prox_local_core.exporting.QFileDialog.getSaveFileName",
             return_value=(output, "PDF document (*.pdf)"),
         ):
+            dialog_patch = patch.object(
+                self.window, "_show_export_complete_dialog"
+            )
+            dialog_patch.start()
+            self.addCleanup(dialog_patch.stop)
             self.window.export_pdf()
 
         deadline = time.monotonic() + 30
@@ -86,6 +92,40 @@ class ExportProgressPollingTests(unittest.TestCase):
         finally:
             document.close()
         self.assertIn("PDF exported", self.window.export_status.text())
+
+    def test_export_complete_dialog_opens_selected_file_or_folder(self):
+        output = os.path.join(self.temp_dir.name, "finished.pdf")
+
+        for button_text, expected_target in (
+            ("Open file", os.path.abspath(output)),
+            ("Open folder", os.path.dirname(os.path.abspath(output))),
+            ("OK", None),
+        ):
+            with self.subTest(button=button_text):
+                def click_requested_button():
+                    dialog = QApplication.activeModalWidget()
+                    button = next(
+                        button
+                        for button in dialog.buttons()
+                        if button.text() == button_text
+                    )
+                    button.click()
+
+                QTimer.singleShot(0, click_requested_button)
+                with patch(
+                    "prox_local_core.exporting.QDesktopServices.openUrl",
+                    return_value=True,
+                ) as open_url:
+                    self.window._show_export_complete_dialog(output)
+
+                if expected_target is None:
+                    open_url.assert_not_called()
+                else:
+                    self.assertEqual(open_url.call_count, 1)
+                    self.assertEqual(
+                        os.path.normcase(open_url.call_args.args[0].toLocalFile()),
+                        os.path.normcase(expected_target),
+                    )
 
     def test_export_can_be_cancelled_without_replacing_existing_pdf(self):
         source = os.path.join(self.temp_dir.name, "card.png")

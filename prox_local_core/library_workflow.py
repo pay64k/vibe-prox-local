@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QListView,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
@@ -278,10 +279,11 @@ class LibraryWorkflowMixin:
         self.library_grid.setGridSize(QSize(166, 232))
         self.library_grid.setSpacing(6)
         self.library_grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.library_grid.currentItemChanged.connect(self._show_library_details)
-        self.library_grid.itemSelectionChanged.connect(
-            self._update_library_delete_button
+        self.library_grid.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.library_grid.customContextMenuRequested.connect(
+            self._show_library_context_menu
         )
+        self.library_grid.currentItemChanged.connect(self._show_library_details)
         splitter.addWidget(self.library_grid)
 
         details = QFrame(objectName="Sidebar")
@@ -367,20 +369,6 @@ class LibraryWorkflowMixin:
             detail_form.addRow(label, field)
         details_content_layout.addLayout(detail_form)
 
-        self.library_open_original = QPushButton("Open original")
-        self.library_open_original.clicked.connect(self.open_library_original)
-        self.library_open_upscaled = QPushButton("Open upscaled")
-        self.library_open_upscaled.clicked.connect(self.open_library_upscaled)
-
-        transfer = QHBoxLayout()
-        self.library_send_upscaler = QPushButton("Send to upscale")
-        self.library_send_upscaler.setObjectName("AccentButton")
-        self.library_send_upscaler.clicked.connect(self.send_library_to_upscaler)
-        self.library_add_to_decklist = QPushButton("Add to decklist")
-        self.library_add_to_decklist.setObjectName("PrimaryButton")
-        self.library_add_to_decklist.clicked.connect(self.add_library_to_decklist)
-        transfer.addWidget(self.library_send_upscaler)
-        transfer.addWidget(self.library_add_to_decklist)
         details_scroll = QScrollArea()
         details_scroll.setObjectName("LibraryDetailsScroll")
         details_scroll.setWidgetResizable(True)
@@ -391,13 +379,6 @@ class LibraryWorkflowMixin:
         self.library_preview_splitter.setStretchFactor(1, 2)
         self.library_preview_splitter.setSizes([380, 240])
         detail_layout.addWidget(self.library_preview_splitter, 1)
-        detail_layout.addWidget(self.library_open_original)
-        detail_layout.addWidget(self.library_open_upscaled)
-        detail_layout.addLayout(transfer)
-        self.library_delete_button = QPushButton("Delete selected")
-        self.library_delete_button.setEnabled(False)
-        self.library_delete_button.clicked.connect(self.delete_selected_library_images)
-        detail_layout.addWidget(self.library_delete_button)
         splitter.addWidget(details)
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 2)
@@ -511,8 +492,36 @@ class LibraryWorkflowMixin:
                 paths.append(Path(path))
         return paths
 
-    def _update_library_delete_button(self):
-        self.library_delete_button.setEnabled(bool(self.library_grid.selectedItems()))
+    def _library_context_menu(self, item):
+        if not item.isSelected():
+            self.library_grid.setCurrentItem(
+                item, QItemSelectionModel.SelectionFlag.ClearAndSelect
+            )
+        else:
+            self.library_grid.setCurrentItem(
+                item, QItemSelectionModel.SelectionFlag.NoUpdate
+            )
+
+        value = item.data(Qt.ItemDataRole.UserRole)
+        path = Path(value) if value else None
+        menu = QMenu(self.library_grid)
+        menu.addAction("Add to decklist", self.add_library_to_decklist)
+        menu.addAction("Upscale", self.send_library_to_upscaler)
+        menu.addAction("Delete", self.delete_selected_library_images)
+        open_original = menu.addAction("Open original", self.open_library_original)
+        open_upscaled = menu.addAction("Open upscaled", self.open_library_upscaled)
+        open_original.setEnabled(bool(path and path.is_file()))
+        open_upscaled.setEnabled(
+            bool(path and self.card_library.existing_upscaled_path_for(path))
+        )
+        return menu
+
+    def _show_library_context_menu(self, position):
+        item = self.library_grid.itemAt(position)
+        if item is None:
+            return
+        menu = self._library_context_menu(item)
+        menu.exec(self.library_grid.viewport().mapToGlobal(position))
 
     def delete_selected_library_images(self):
         paths = self._selected_library_paths()
@@ -631,10 +640,6 @@ class LibraryWorkflowMixin:
                 self.library_detail_upscaled_path,
             ):
                 field.setText("—")
-            self.library_open_original.setEnabled(False)
-            self.library_open_upscaled.setEnabled(False)
-            self.library_send_upscaler.setEnabled(False)
-            self.library_add_to_decklist.setEnabled(False)
             return
 
         self._set_library_preview_paths(path)
@@ -668,10 +673,6 @@ class LibraryWorkflowMixin:
         self.library_detail_upscaled_path.setToolTip(
             str(upscaled_path) if upscaled_path else ""
         )
-        self.library_open_original.setEnabled(path.is_file())
-        self.library_open_upscaled.setEnabled(upscaled)
-        self.library_send_upscaler.setEnabled(True)
-        self.library_add_to_decklist.setEnabled(True)
 
     def import_library_images(self):
         paths, _selected_filter = QFileDialog.getOpenFileNames(
