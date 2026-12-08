@@ -408,8 +408,8 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("Open project", labels)
         self.assertIn("Save project", labels)
         self.assertIn("Save project as", labels)
-        self.assertIn("Add cards", labels)
-        self.assertIn("Add folder", labels)
+        self.assertNotIn("Add cards", labels)
+        self.assertNotIn("Add folder", labels)
         self.assertIn("Export PDF", labels)
         self.assertIn("Project name", labels)
         self.assertIn("Description", labels)
@@ -511,8 +511,8 @@ class DesktopAppTests(unittest.TestCase):
             button.text(): button
             for button in self.window.workflow_tabs.widget(3).findChildren(QPushButton)
         }
-        self.assertIn("Add cards", cards_buttons)
-        self.assertIn("Add folder", cards_buttons)
+        self.assertNotIn("Add cards", cards_buttons)
+        self.assertNotIn("Add folder", cards_buttons)
         self.assertNotIn("Drop images or folders here.", labels)
         self.assertNotIn("Add cards", library_button_labels)
         self.assertNotIn("Add folder", library_button_labels)
@@ -581,10 +581,6 @@ class DesktopAppTests(unittest.TestCase):
         self.assertNotIn("←  Previous", preview_buttons)
         self.assertNotIn("Next  →", preview_buttons)
         self.assertNotIn("DRAG CARDS TO REORDER", labels)
-        self.assertLess(
-            cards_buttons["Add cards"].mapTo(cards_tab, QPoint(0, 0)).y(),
-            self.window.card_tree.mapTo(cards_tab, QPoint(0, 0)).y(),
-        )
         self.assertEqual(self.window.card_tree.columnCount(), 4)
         upscale_options = [
             self.window.upscale_engine.itemText(index)

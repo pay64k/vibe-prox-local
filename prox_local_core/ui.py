@@ -299,16 +299,6 @@ class UIMixin:
         cards_layout = QVBoxLayout(cards_tab)
         cards_layout.setContentsMargins(10, 12, 10, 10)
         cards_layout.setSpacing(9)
-        import_actions = QHBoxLayout()
-        import_actions.setSpacing(6)
-        for text, callback in (
-            ("Add cards", self.import_files),
-            ("Add folder", self.import_folder),
-        ):
-            button = QPushButton(text)
-            button.clicked.connect(callback)
-            import_actions.addWidget(button)
-        cards_layout.addLayout(import_actions)
         from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidget
 
         self.card_tree = QTableWidget(0, 4)

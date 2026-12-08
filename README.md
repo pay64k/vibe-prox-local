@@ -2,7 +2,7 @@
 
 Prox Local is a PySide6 desktop application for arranging local card images into print-ready PDF sheets. It runs on your computer and does not require a web service.
 
-- Import local images with the Library's **Import local images** button or drop image files onto the Library workspace. Files dropped elsewhere are not imported. In Arrange → Cards, use **Add cards** or **Add folder** to add cards; drag cards in the preview to reorder them.
+- Import local images with the Library's **Import local images** button or drop image files onto the Library workspace. Files dropped elsewhere are not imported. In Arrange → Cards, manage cards and drag them in the preview to reorder them.
 - Use the Arrange sidebar's Cards, Page, and Finish tabs for card management and print settings. Project actions and details (name, description, and decklist URL) are in the always-visible Project panel on the left.
 - Use **Save project as** in the Project panel to choose a new project filename. The decklist editor in that panel is also the saved project decklist; there is no duplicate decklist field.
 - Save As suggests a normalized filename from the project name.
