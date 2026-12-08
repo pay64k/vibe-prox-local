@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
     QAbstractItemView,
@@ -241,9 +242,9 @@ class LibraryWorkflowMixin:
         header.setContentsMargins(0, 14, 0, 0)
         title = QLabel("Card library", objectName="SectionTitle")
         header.addWidget(title)
-        header.addStretch(1)
         self.library_count = QLabel("0 images", objectName="Eyebrow")
         header.addWidget(self.library_count)
+        header.addStretch(1)
         layout.addLayout(header)
 
         actions = QHBoxLayout()
@@ -251,19 +252,24 @@ class LibraryWorkflowMixin:
         self.library_search = QLineEdit(objectName="LibrarySearch")
         self.library_search.setPlaceholderText("Search cards...")
         self.library_search.setClearButtonEnabled(True)
-        self.library_search.setMinimumWidth(180)
-        self.library_search.setMaximumWidth(280)
+        self.library_search.setFixedWidth(266)
         self.library_search.textChanged.connect(self._filter_library_grid)
-        actions.addWidget(self.library_search, 1)
+        actions.addWidget(self.library_search)
         for text, callback in (
             ("Import local images", self.import_library_images),
             ("Choose library folder", self.choose_library_folder),
         ):
             button = QPushButton(text)
+            button.setStyleSheet("padding: 8px 8px; font-size: 8.5pt;")
+            button.setSizePolicy(
+                QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred
+            )
+            button.setFixedWidth(button.sizeHint().width())
             button.clicked.connect(callback)
             if text == "Choose library folder":
                 self.library_choose_folder_button = button
             actions.addWidget(button)
+        actions.addStretch(1)
         layout.addLayout(actions)
 
         splitter = RoundedSplitter(Qt.Orientation.Horizontal)

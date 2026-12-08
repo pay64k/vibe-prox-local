@@ -105,9 +105,6 @@ class UpscalerWorkflowMixin:
         self.install_ai_button = QPushButton("Install CPU AI (~345 MB)")
         self.install_ai_button.clicked.connect(self.install_upscale_ai)
         controls_layout.addWidget(self.install_ai_button)
-        self.ai_install_status = self._status_label("", "Upscale")
-        self.ai_install_status.setWordWrap(True)
-        controls_layout.addWidget(self.ai_install_status)
 
         controls_layout.addWidget(QLabel("QUEUE PROGRESS", objectName="Eyebrow"))
         self.upscale_overall_progress = QProgressBar()
@@ -129,10 +126,8 @@ class UpscalerWorkflowMixin:
         buttons.addWidget(self.upscale_start_button)
         controls_layout.addLayout(buttons)
         self.upscale_status = self._status_label(
-            "Choose images from the Library tab to build the queue.", "Upscale"
+            "", "Upscale", display=False
         )
-        self.upscale_status.setWordWrap(True)
-        controls_layout.addWidget(self.upscale_status)
         controls_layout.addStretch(1)
         workspace.addWidget(controls_panel)
         workspace.setStretchFactor(0, 1)
@@ -492,12 +487,6 @@ class UpscalerWorkflowMixin:
                 "CPU AI installed" if installed else "Install CPU AI (~345 MB)"
             )
             self.install_ai_button.setEnabled(not installed and not self._upscale_worker_is_running())
-            self.ai_install_status.setText(
-                "Real-ESRGAN, Real-CUGAN, UltraSharp, and SPAN are ready for local CPU inference."
-                if installed
-                else "Installs local CPU runtimes and the Real-ESRGAN, Real-CUGAN, UltraSharp, "
-                "and SPAN models."
-            )
 
     def install_upscale_ai(self):
         if self._upscale_worker_is_running() or is_runtime_installed():

@@ -120,6 +120,8 @@ class UIMixin:
                     "Application",
                     "Saved {} panel sizes were invalid; using the default layout.".format(name),
                 )
+        self._preview_splitter_sizes = self.arranger_splitter.sizes()
+        self.exporter_splitter.setSizes(self._preview_splitter_sizes)
 
     def _save_ui_state(self):
         settings = self._layout_settings()
@@ -147,12 +149,27 @@ class UIMixin:
         self.workflow_tabs.addTab(self._build_library_page(), "Library")
         self.workflow_tabs.addTab(self._build_upscaler_page(), "Upscale")
         self.workflow_tabs.addTab(self._build_arranger_page(), "Arrange")
-        self.workflow_tabs.addTab(self._build_exporter_page(), "Exporter")
+        self.workflow_tabs.addTab(self._build_exporter_page(), "Export")
         self.workflow_tabs.tabBar().hide()
         for index in range(self.workflow_tabs.count()):
             self.workflow_tab_bar.addTab(self.workflow_tabs.tabText(index))
         self.workflow_tab_bar.currentChanged.connect(self.workflow_tabs.setCurrentIndex)
         self.workflow_tabs.currentChanged.connect(self.workflow_tab_bar.setCurrentIndex)
+        self._syncing_preview_splitters = False
+        self._preview_splitter_sizes = [900, 390]
+        self.arranger_splitter.splitterMoved.connect(
+            lambda _position, _index: self._preview_splitter_moved(
+                self.arranger_splitter, self.exporter_splitter
+            )
+        )
+        self.exporter_splitter.splitterMoved.connect(
+            lambda _position, _index: self._preview_splitter_moved(
+                self.exporter_splitter, self.arranger_splitter
+            )
+        )
+        self.workflow_tabs.currentChanged.connect(
+            self._schedule_preview_splitter_sync
+        )
         self.main_splitter = RoundedSplitter(Qt.Orientation.Vertical)
         self.main_splitter.addWidget(self.workflow_tabs)
         self.main_splitter.addWidget(console_panel)
@@ -167,6 +184,40 @@ class UIMixin:
         self.decklist_splitter.setStretchFactor(1, 1)
         self.decklist_splitter.setSizes([300, 1030])
         root_layout.addWidget(self.decklist_splitter, 1)
+
+    def _preview_splitter_moved(self, source, target):
+        if self._syncing_preview_splitters:
+            return
+        self._preview_splitter_sizes = source.sizes()
+        self._sync_preview_splitter_sizes(source, target)
+
+    def _schedule_preview_splitter_sync(self, tab_index):
+        if tab_index not in (2, 3):
+            return
+        splitter = (
+            self.arranger_splitter if tab_index == 2 else self.exporter_splitter
+        )
+        sizes = list(self._preview_splitter_sizes)
+        QTimer.singleShot(
+            0,
+            lambda: self._apply_preview_splitter_sizes(splitter, sizes),
+        )
+
+    def _apply_preview_splitter_sizes(self, splitter, sizes):
+        self._syncing_preview_splitters = True
+        try:
+            splitter.setSizes(sizes)
+        finally:
+            self._syncing_preview_splitters = False
+
+    def _sync_preview_splitter_sizes(self, source, target):
+        if self._syncing_preview_splitters:
+            return
+        self._syncing_preview_splitters = True
+        try:
+            target.setSizes(source.sizes())
+        finally:
+            self._syncing_preview_splitters = False
 
     def _build_app_header(self, parent_layout):
         header = AppHeader(objectName="AppHeader")
@@ -319,8 +370,12 @@ class UIMixin:
         preview_header.addWidget(self.layout_summary)
         self.page_info = QLabel("")
         self.page_info.setObjectName("PageBadge")
-        preview_header.addWidget(self.page_info)
+        self.page_info.setMinimumHeight(30)
+        preview_details = QHBoxLayout()
         preview_layout.addLayout(preview_header)
+        preview_details.addWidget(self.page_info)
+        preview_details.addStretch(1)
+        preview_layout.addLayout(preview_details)
         self.canvas = PreviewCanvas(self, preview_panel)
         preview_layout.addWidget(self.canvas, 1)
         workspace.addWidget(preview_panel)
@@ -408,6 +463,7 @@ class UIMixin:
 
     def _build_project_controls(self):
         controls = QWidget()
+        controls.setObjectName("ProjectControls")
         layout = QVBoxLayout(controls)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(5)

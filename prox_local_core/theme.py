@@ -42,6 +42,11 @@ class ThemeMixin:
                 border-radius: 12px;
             }}
             QFrame#Panel {{ background: {panel}; border-radius: 9px; }}
+            QWidget#ProjectControls {{
+                background: {surface};
+                border-radius: 8px;
+            }}
+            QWidget#ExportTintSliders {{ background: {surface}; }}
             QFrame#LibraryDetails {{ background: transparent; border: 0; }}
             QLabel#BrandMark {{
                 color: {accent_text}; background: {accent};
@@ -126,6 +131,10 @@ class ThemeMixin:
             QLineEdit, QTextEdit, QPlainTextEdit {{
                 selection-background-color: {accent}; selection-color: {accent_text};
             }}
+            QPlainTextEdit#LimitlessDecklist {{
+                color: {text}; background: {panel}; border: 1px solid {line};
+                border-radius: 6px; padding: 7px 8px;
+            }}
             QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
                 border: 1px solid {accent};
             }}
@@ -167,6 +176,10 @@ class ThemeMixin:
             QSlider::groove:horizontal {{
                 background: {soft}; height: 6px; border-radius: 3px;
             }}
+            QSlider#ExportTintSlider::groove:horizontal {{
+                background: {canvas}; height: 6px; border-radius: 3px;
+            }}
+            QSlider#ExportTintSlider {{ background: transparent; }}
             QSlider::handle:horizontal {{
                 background: {accent}; border: 0; width: 14px; margin: -5px 0;
                 border-radius: 7px;

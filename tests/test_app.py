@@ -391,6 +391,17 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("between 1 and 60", show_error.call_args.args[2])
 
     def test_main_window_and_library_controls_are_present(self):
+        self.qt_app.processEvents()
+        project_controls_style = self.window.styleSheet()
+        self.assertIn("QWidget#ProjectControls", project_controls_style)
+        self.assertIn("background: {};".format(self.window.colors["surface"]), project_controls_style)
+        project_name_background = self.window.project_name.palette().color(
+            QPalette.ColorRole.Base
+        )
+        decklist_background = self.window.library_decklist_editor.palette().color(
+            QPalette.ColorRole.Base
+        )
+        self.assertEqual(project_name_background, decklist_background)
         labels = {widget.text() for widget in self.window.findChildren(QLabel)}
         labels.update(widget.text() for widget in self.window.findChildren(QPushButton))
         labels.update(widget.text() for widget in self.window.findChildren(QCheckBox))
@@ -408,6 +419,8 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("Print preview", labels)
         self.assertIn("Card library", labels)
         self.assertIn("Project", labels)
+        self.assertIn("CPU AI RUNTIME", labels)
+        self.assertIn("Install CPU AI (~345 MB)", labels)
         self.assertIn("Decklist", labels)
         self.assertNotIn("PROJECT ACTIONS", labels)
         self.assertNotIn("PROJECT DETAILS", labels)
@@ -536,10 +549,14 @@ class DesktopAppTests(unittest.TestCase):
         )
         self.assertFalse(hasattr(self.window, "project_decklist"))
         self.assertIn("Export PDF", exporter_buttons)
-        self.assertEqual(exporter_buttons["Export PDF"].objectName(), "PrimaryButton")
+        self.assertEqual(exporter_buttons["Export PDF"].objectName(), "AccentButton")
+        self.assertTrue(self.window.tint_enable_checkbox.isChecked())
+        self.assertTrue(self.window.tint_enabled)
+        self.assertFalse(self.window.tint_print_values_checkbox.isChecked())
+        self.assertFalse(self.window.tint_print_values)
         self.assertEqual(
             [self.window.workflow_tabs.tabText(index) for index in range(4)],
-            ["Library", "Upscale", "Arrange", "Exporter"],
+            ["Library", "Upscale", "Arrange", "Export"],
         )
         for index in range(self.window.workflow_tabs.count()):
             self.window.workflow_tabs.setCurrentIndex(index)
@@ -737,6 +754,7 @@ class DesktopAppTests(unittest.TestCase):
         )
         self.assertIsInstance(self.window.console_log, QPlainTextEdit)
         self.assertTrue(self.window.console_log.isReadOnly())
+        self.assertTrue(self.window.upscale_status.isHidden())
         self.assertEqual(
             len(self.window.findChildren(QLabel, "BrandMark")),
             1,
@@ -785,6 +803,13 @@ class DesktopAppTests(unittest.TestCase):
             (header_margins.left(), header_margins.top(), header_margins.right()),
             (0, 14, 0),
         )
+        library_header = library_page_layout.itemAt(0).layout()
+        self.assertEqual(
+            library_header.indexOf(self.window.library_count),
+            library_header.indexOf(
+                library_header.itemAt(0).widget()
+            ) + 1,
+        )
         actions_margins = library_page_layout.itemAt(1).layout().contentsMargins()
         self.assertEqual(
             (actions_margins.left(), actions_margins.right()),
@@ -806,7 +831,6 @@ class DesktopAppTests(unittest.TestCase):
         for control in (
             self.window.upscale_engine,
             self.window.install_ai_button,
-            self.window.ai_install_status,
             self.window.upscale_overall_progress,
             self.window.upscale_clear_button,
             self.window.upscale_cancel_button,
@@ -826,6 +850,45 @@ class DesktopAppTests(unittest.TestCase):
             self.window.exporter_splitter.widget(1).widget().layout().contentsMargins(),
             self.window.arranger_splitter.widget(1).layout().contentsMargins(),
         )
+        self.window.workflow_tabs.setCurrentIndex(2)
+        self.qt_app.processEvents()
+        self.window.arranger_splitter.setSizes([680, 330])
+        self.window.arranger_splitter.splitterMoved.emit(680, 0)
+        self.window.workflow_tabs.setCurrentIndex(3)
+        self.qt_app.processEvents()
+        QTest.qWait(25)
+        self.assertEqual(
+            self.window.exporter_splitter.sizes(),
+            self.window.arranger_splitter.sizes(),
+        )
+        self.assertEqual(self.window.export_canvas.size(), self.window.canvas.size())
+        self.window.exporter_splitter.setSizes([620, 390])
+        self.window.exporter_splitter.splitterMoved.emit(620, 0)
+        self.window.workflow_tabs.setCurrentIndex(2)
+        self.qt_app.processEvents()
+        QTest.qWait(25)
+        self.assertEqual(
+            self.window.arranger_splitter.sizes(),
+            self.window.exporter_splitter.sizes(),
+        )
+        self.assertEqual(self.window.canvas.size(), self.window.export_canvas.size())
+        self.assertIn(
+            "QWidget#ExportTintSliders",
+            self.window.styleSheet(),
+        )
+        self.assertIn(
+            "background: {};".format(self.window.colors["surface"]),
+            self.window.styleSheet(),
+        )
+        self.assertIn(
+            "QSlider#ExportTintSlider::groove:horizontal",
+            self.window.styleSheet(),
+        )
+        self.assertIn(
+            "QSlider#ExportTintSlider { background: transparent; }",
+            self.window.styleSheet(),
+        )
+        self.assertIn("height: 6px; border-radius: 3px;", self.window.styleSheet())
         self.assertIsInstance(self.window.library_preview_splitter, RoundedSplitter)
         self.assertEqual(
             self.window.library_preview_splitter.orientation(),
