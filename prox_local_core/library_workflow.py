@@ -923,7 +923,7 @@ class LibraryWorkflowMixin:
                     raise DeckListError(
                         "Line {}: local image path must be absolute.".format(line_number)
                     )
-                local_path = local_path.resolve()
+                local_path = Path(os.path.abspath(local_path))
                 if (
                     not local_path.is_file()
                     or local_path.suffix.lower() not in SUPPORTED_SUFFIXES
