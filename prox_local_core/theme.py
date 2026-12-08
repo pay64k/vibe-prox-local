@@ -85,6 +85,14 @@ class ThemeMixin:
                 border: 0; border-radius: 8px; top: 0;
                 background: {panel};
             }}
+            QTabWidget#ArrangeNotebook::pane,
+            QWidget#ArrangeCardsTab, QWidget#ArrangePageTab, QWidget#ArrangeFinishTab {{
+                background: {surface};
+            }}
+            QScrollArea#ArrangePageScroll, QWidget#ArrangePageContent,
+            QScrollArea#ArrangeFinishScroll, QWidget#ArrangeFinishContent {{
+                background: {surface};
+            }}
             QTabWidget, QTabBar {{
                 background: {surface}; border: 0;
             }}
@@ -114,6 +122,9 @@ class ThemeMixin:
                 color: {text}; background: {panel}; border: 1px solid {line};
                 border-radius: 6px; padding: 7px 8px;
                 selection-background-color: transparent; selection-color: {text};
+            }}
+            QLineEdit, QTextEdit, QPlainTextEdit {{
+                selection-background-color: {accent}; selection-color: {accent_text};
             }}
             QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
                 border: 1px solid {accent};

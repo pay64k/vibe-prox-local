@@ -1,4 +1,4 @@
-"""Traditional and AI-powered fixed-scale image processing."""
+"""AI-powered fixed-scale image processing."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 from threading import Event
 from typing import TYPE_CHECKING
 
-from PIL import Image, ImageFilter, ImageOps
+from PIL import Image, ImageOps
 from PIL.PngImagePlugin import PngInfo
 
 if TYPE_CHECKING:
@@ -20,9 +20,6 @@ SUPPORTED_SUFFIXES = {".bmp", ".gif", ".jpeg", ".jpg", ".png", ".tif", ".tiff", 
 
 
 class Engine(str, Enum):
-    DETAIL = "Detail (Lanczos + sharpening)"
-    SMOOTH = "Smooth (Bicubic + sharpening)"
-    PIXEL_ART = "Pixel art (Nearest neighbor)"
     AI_GENERAL = "AI (Real-ESRGAN · General)"
     AI_ANIME = "AI (Real-ESRGAN · Anime)"
     AI_ULTRASHARP = "AI (UltraSharp · 4×)"
@@ -33,13 +30,11 @@ class Engine(str, Enum):
     CUGAN_CONSERVATIVE_4X = "AI (Real-CUGAN · Conservative · 4×)"
     CUGAN_NO_DENOISE_4X = "AI (Real-CUGAN · No denoise · 4×)"
 
+    @property
+    def display_name(self) -> str:
+        return self.value.removeprefix("AI (").removesuffix(")")
 
-_RESAMPLING = {
-    Engine.DETAIL: Image.Resampling.LANCZOS,
-    Engine.SMOOTH: Image.Resampling.BICUBIC,
-    Engine.PIXEL_ART: Image.Resampling.NEAREST,
-}
-TRADITIONAL_ENGINES = tuple(_RESAMPLING)
+
 AI_MODELS = {
     Engine.AI_GENERAL: "realesrgan-x4plus",
     Engine.AI_ANIME: "realesrgan-x4plus-anime",
@@ -73,28 +68,6 @@ def scale_factor_for_engine(engine: Engine) -> int:
     if engine in REAL_CUGAN_MODELS:
         return REAL_CUGAN_MODELS[engine][0]
     return SPANDREL_SCALES.get(engine, SCALE_FACTOR)
-
-
-def upscale_image(source: Image.Image, engine: Engine) -> Image.Image:
-    """Return a four-times-larger copy using the selected traditional filter."""
-    if engine not in _RESAMPLING:
-        raise ValueError(f"{engine.value} requires an AI inference runtime.")
-    oriented = ImageOps.exif_transpose(source)
-    width, height = oriented.size
-    has_alpha = "A" in oriented.getbands() or "transparency" in oriented.info
-    image = oriented.convert("RGBA" if has_alpha else "RGB")
-
-    upscaled = image.resize(
-        (width * SCALE_FACTOR, height * SCALE_FACTOR),
-        resample=_RESAMPLING[engine],
-    )
-
-    if engine is Engine.DETAIL:
-        upscaled = upscaled.filter(ImageFilter.UnsharpMask(radius=1.0, percent=120, threshold=2))
-    elif engine is Engine.SMOOTH:
-        upscaled = upscaled.filter(ImageFilter.UnsharpMask(radius=1.0, percent=75, threshold=3))
-
-    return upscaled
 
 
 def choose_output_path(output_dir: Path, source_path: Path) -> Path:
@@ -153,7 +126,7 @@ def upscale_file(
             else:
                 result = ai_session.upscale(oriented)
         else:
-            result = upscale_image(oriented, engine)
+            raise ValueError(f"Unsupported AI upscaling engine: {engine.value}")
         save_options: dict[str, object] = {}
         png_metadata = PngInfo()
         png_metadata.add_text(UPSCALE_ENGINE_METADATA_KEY, engine.value)

@@ -69,7 +69,7 @@ class UpscalerWorkflowMixin:
         queue_layout.setContentsMargins(15, 14, 15, 12)
         queue_layout.setSpacing(10)
         header = QHBoxLayout()
-        header.addWidget(QLabel("Upscaler queue", objectName="SectionTitle"))
+        header.addWidget(QLabel("Upscale queue", objectName="SectionTitle"))
         header.addStretch(1)
         self.upscale_count = QLabel("0 images", objectName="Eyebrow")
         header.addWidget(self.upscale_count)
@@ -93,18 +93,19 @@ class UpscalerWorkflowMixin:
         controls_layout.setSpacing(10)
         controls_layout.addWidget(QLabel("UPSCALE ENGINE", objectName="Eyebrow"))
         self.upscale_engine = QComboBox()
-        self.upscale_engine.addItems([engine.value for engine in Engine])
+        for engine in Engine:
+            self.upscale_engine.addItem(engine.display_name, engine.value)
         controls_layout.addWidget(self.upscale_engine)
         self.upscale_engine_hint = QLabel()
         self.upscale_engine_hint.setWordWrap(True)
         controls_layout.addWidget(self.upscale_engine_hint)
-        self.upscale_engine.currentTextChanged.connect(self._update_upscale_engine_hint)
+        self.upscale_engine.currentIndexChanged.connect(self._update_upscale_engine_hint)
 
         controls_layout.addWidget(QLabel("CPU AI RUNTIME", objectName="Eyebrow"))
         self.install_ai_button = QPushButton("Install CPU AI (~345 MB)")
         self.install_ai_button.clicked.connect(self.install_upscale_ai)
         controls_layout.addWidget(self.install_ai_button)
-        self.ai_install_status = self._status_label("", "Upscaler")
+        self.ai_install_status = self._status_label("", "Upscale")
         self.ai_install_status.setWordWrap(True)
         controls_layout.addWidget(self.ai_install_status)
 
@@ -128,7 +129,7 @@ class UpscalerWorkflowMixin:
         buttons.addWidget(self.upscale_start_button)
         controls_layout.addLayout(buttons)
         self.upscale_status = self._status_label(
-            "Choose images from the Library tab to build the queue.", "Upscaler"
+            "Choose images from the Library tab to build the queue.", "Upscale"
         )
         self.upscale_status.setWordWrap(True)
         controls_layout.addWidget(self.upscale_status)
@@ -138,7 +139,7 @@ class UpscalerWorkflowMixin:
         workspace.setStretchFactor(1, 0)
         workspace.setSizes([820, 360])
 
-        self._update_upscale_engine_hint(self.upscale_engine.currentText())
+        self._update_upscale_engine_hint(self.upscale_engine.currentIndex())
         self._update_ai_install_status()
         self._refresh_upscale_queue()
         return page
@@ -231,7 +232,7 @@ class UpscalerWorkflowMixin:
             self.upscale_status.setText("There are no queued images to process.")
             return
         try:
-            engine = Engine(self.upscale_engine.currentText())
+            engine = Engine(self.upscale_engine.currentData())
         except ValueError:
             QMessageBox.critical(self, "Invalid engine", "Choose a supported upscaling engine.")
             return
@@ -454,11 +455,8 @@ class UpscalerWorkflowMixin:
             self.upscale_cancel_button.setEnabled(False)
             self.upscale_status.setText("Cancelling after the current image…")
 
-    def _update_upscale_engine_hint(self, value):
+    def _update_upscale_engine_hint(self, index):
         descriptions = {
-            Engine.DETAIL.value: "Lanczos enlargement with gentle sharpening.",
-            Engine.SMOOTH.value: "Bicubic enlargement with lighter sharpening.",
-            Engine.PIXEL_ART.value: "Nearest-neighbor enlargement preserves hard pixel edges.",
             Engine.AI_GENERAL.value: "Real-ESRGAN general model; AI may alter fine text and details.",
             Engine.AI_ANIME.value: "Anime-tuned Real-ESRGAN model; inspect output before printing.",
             Engine.AI_ULTRASHARP.value: (
@@ -484,6 +482,7 @@ class UpscalerWorkflowMixin:
                 "Real-CUGAN no-denoise 4× model; best for cleaner originals."
             ),
         }
+        value = self.upscale_engine.itemData(index)
         self.upscale_engine_hint.setText(descriptions.get(value, "Choose an image engine."))
 
     def _update_ai_install_status(self):

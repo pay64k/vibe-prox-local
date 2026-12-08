@@ -7,31 +7,25 @@ from PIL import Image
 from prox_local_core.upscaler.image_engine import (
     Engine,
     SCALE_FACTOR,
-    TRADITIONAL_ENGINES,
     UPSCALE_ENGINE_METADATA_KEY,
     choose_output_path,
     scale_factor_for_engine,
     upscale_file,
-    upscale_image,
 )
 
 
+class FakeAIInferenceSession:
+    def upscale(self, source: Image.Image) -> Image.Image:
+        return source.resize(
+            (source.width * SCALE_FACTOR, source.height * SCALE_FACTOR)
+        )
+
+
 class UpscaleImageTests(unittest.TestCase):
-    def test_all_engines_return_fixed_four_times_dimensions(self) -> None:
-        source = Image.new("RGB", (13, 9), (120, 80, 40))
-
-        for engine in TRADITIONAL_ENGINES:
+    def test_all_upscale_engine_options_are_ai_models(self) -> None:
+        for engine in Engine:
             with self.subTest(engine=engine):
-                result = upscale_image(source, engine)
-                self.assertEqual(result.size, (13 * SCALE_FACTOR, 9 * SCALE_FACTOR))
-
-    def test_alpha_channel_is_preserved(self) -> None:
-        source = Image.new("RGBA", (4, 3), (255, 0, 0, 128))
-
-        result = upscale_image(source, Engine.DETAIL)
-
-        self.assertEqual(result.mode, "RGBA")
-        self.assertEqual(result.getpixel((0, 0))[3], 128)
+                self.assertTrue(engine.value.startswith("AI ("))
 
     def test_real_cugan_engines_report_native_scales(self) -> None:
         self.assertEqual(scale_factor_for_engine(Engine.CUGAN_CONSERVATIVE_2X), 2)
@@ -53,7 +47,12 @@ class UpscaleImageTests(unittest.TestCase):
             first_output.write_bytes(b"keep existing output")
 
             second_output = choose_output_path(output_dir, source_path)
-            original_size = upscale_file(source_path, second_output, Engine.DETAIL)
+            original_size = upscale_file(
+                source_path,
+                second_output,
+                Engine.AI_GENERAL,
+                ai_session=FakeAIInferenceSession(),
+            )
 
             self.assertEqual(first_output.name, "card_4x.png")
             self.assertEqual(second_output.name, "card_4x_2.png")
@@ -73,7 +72,12 @@ class UpscaleImageTests(unittest.TestCase):
             exif[274] = 6
             image.save(source_path, exif=exif)
 
-            original_size = upscale_file(source_path, output_path, Engine.DETAIL)
+            original_size = upscale_file(
+                source_path,
+                output_path,
+                Engine.AI_GENERAL,
+                ai_session=FakeAIInferenceSession(),
+            )
 
             self.assertEqual(original_size, (6, 8))
             with Image.open(output_path) as result:
@@ -86,12 +90,17 @@ class UpscaleImageTests(unittest.TestCase):
             output_path = root / "card_4x.png"
             Image.new("RGB", (4, 3), "white").save(source_path)
 
-            upscale_file(source_path, output_path, Engine.DETAIL)
+            upscale_file(
+                source_path,
+                output_path,
+                Engine.AI_GENERAL,
+                ai_session=FakeAIInferenceSession(),
+            )
 
             with Image.open(output_path) as result:
                 self.assertEqual(
                     result.info[UPSCALE_ENGINE_METADATA_KEY],
-                    Engine.DETAIL.value,
+                    Engine.AI_GENERAL.value,
                 )
 
 

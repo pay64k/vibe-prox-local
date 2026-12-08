@@ -1,13 +1,14 @@
+import json
 import os
 import queue
+import re
 import threading
 from pathlib import Path
 
 from PIL import Image, ImageOps
-from PySide6.QtCore import QItemSelectionModel, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QItemSelectionModel, QSignalBlocker, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QDialog,
     QFileDialog,
     QFormLayout,
     QFrame,
@@ -27,7 +28,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
 )
 
-from .config import Card
+from .config import MAX_CARD_COPIES, Card
 from .preview import ZoomPanMixin
 from .splitters import RoundedSplitter
 from .theme import PRIMARY_COLOR
@@ -40,6 +41,15 @@ from .upscaler.card_library import (
 from .upscaler.decklist import DeckCard, DeckListError, parse_decklist
 from .upscaler.image_engine import SUPPORTED_SUFFIXES, UPSCALE_ENGINE_METADATA_KEY
 from .upscaler.limitless_import import CardImageFetchError
+
+
+_LOCAL_DECKLIST_ROW = re.compile(r"^@local\s+(\d+)\s+(.+)$", re.IGNORECASE)
+_DECKLIST_SECTION = re.compile(r"^[^:]+:\s*\d+\s*$")
+_LIMITLESS_IMAGE_NAME = re.compile(
+    r"(?P<name>.+)_(?P<set>[A-Za-z0-9]+(?:-[A-Za-z0-9]+)?)_"
+    r"(?P<number>\d{3})(?:_x\d+)?(?:_\d+)?$",
+    re.IGNORECASE,
+)
 
 
 class ResizableImagePreview(ZoomPanMixin, QWidget):
@@ -169,6 +179,56 @@ class LibraryWorkflowMixin:
         self._library_import_cancel = threading.Event()
         self._library_import_thread = None
         self._library_import_timer = None
+        self._library_import_active = False
+        self._decklist_sync_timer = None
+        self._decklist_sync_pending = False
+        self._decklist_sync_pending_record_undo = True
+        self._limitless_cards_by_path = {}
+
+    def _build_limitless_panel(self):
+        project_panel = QFrame(objectName="Sidebar")
+        project_panel.setMinimumWidth(230)
+        decklist_layout = QVBoxLayout(project_panel)
+        decklist_layout.setContentsMargins(12, 12, 12, 12)
+        decklist_layout.setSpacing(6)
+        decklist_layout.addWidget(QLabel("Project", objectName="SectionTitle"))
+        decklist_layout.addWidget(self._build_project_controls())
+        divider = QFrame()
+        divider.setFrameShape(QFrame.Shape.HLine)
+        decklist_layout.addWidget(divider)
+        decklist_layout.addWidget(QLabel("Decklist", objectName="SectionTitle"))
+        self.library_decklist_editor = QPlainTextEdit()
+        self.library_decklist_editor.setObjectName("LimitlessDecklist")
+        self.library_decklist_editor.setPlaceholderText(
+            "4 Duskull PRE 35\n2 Ultra Ball MEG 131"
+        )
+        self.library_decklist_editor.textChanged.connect(
+            self._decklist_editor_changed
+        )
+        decklist_layout.addWidget(self.library_decklist_editor, 1)
+        self.limitless_progress = QProgressBar()
+        self.limitless_progress.setVisible(False)
+        decklist_layout.addWidget(self.limitless_progress)
+        self.limitless_status = self._status_label("", "Library", display=False)
+        self.limitless_fetch_button = QPushButton("Fetch card images")
+        self.limitless_fetch_button.setObjectName("AccentButton")
+        self.limitless_fetch_button.clicked.connect(self.start_limitless_import)
+        decklist_layout.addWidget(self.limitless_fetch_button)
+        self.limitless_cancel_button = QPushButton("Cancel fetch")
+        self.limitless_cancel_button.setEnabled(False)
+        self.limitless_cancel_button.clicked.connect(self.cancel_limitless_import)
+        decklist_layout.addWidget(self.limitless_cancel_button)
+        self.send_deck_upscale_button = QPushButton("Send to upscale")
+        self.send_deck_upscale_button.setEnabled(False)
+        self.send_deck_upscale_button.clicked.connect(self.send_fetched_deck_to_upscale)
+        decklist_layout.addWidget(self.send_deck_upscale_button)
+        self._library_import_timer = QTimer(self)
+        self._library_import_timer.timeout.connect(self.poll_library_import)
+        self._decklist_sync_timer = QTimer(self)
+        self._decklist_sync_timer.setSingleShot(True)
+        self._decklist_sync_timer.setInterval(600)
+        self._decklist_sync_timer.timeout.connect(self.sync_decklist_to_arranger)
+        return project_panel
 
     def _build_library_page(self):
         page = QWidget()
@@ -196,17 +256,13 @@ class LibraryWorkflowMixin:
         actions.addWidget(self.library_search, 1)
         for text, callback in (
             ("Import local images", self.import_library_images),
-            ("Import Limitless decklist", self.open_limitless_import),
             ("Choose library folder", self.choose_library_folder),
         ):
             button = QPushButton(text)
             button.clicked.connect(callback)
+            if text == "Choose library folder":
+                self.library_choose_folder_button = button
             actions.addWidget(button)
-        self.send_deck_button = QPushButton("Send fetched deck to arranger")
-        self.send_deck_button.setEnabled(False)
-        self.send_deck_button.clicked.connect(self.send_fetched_deck_to_arranger)
-        actions.addWidget(self.send_deck_button)
-        actions.addStretch(1)
         layout.addLayout(actions)
 
         splitter = RoundedSplitter(Qt.Orientation.Horizontal)
@@ -317,14 +373,14 @@ class LibraryWorkflowMixin:
         self.library_open_upscaled.clicked.connect(self.open_library_upscaled)
 
         transfer = QHBoxLayout()
-        self.library_send_upscaler = QPushButton("Send to upscaler")
+        self.library_send_upscaler = QPushButton("Send to upscale")
         self.library_send_upscaler.setObjectName("AccentButton")
         self.library_send_upscaler.clicked.connect(self.send_library_to_upscaler)
-        self.library_send_arranger = QPushButton("Send to arranger")
-        self.library_send_arranger.setObjectName("PrimaryButton")
-        self.library_send_arranger.clicked.connect(self.send_library_to_arranger)
+        self.library_add_to_decklist = QPushButton("Add to decklist")
+        self.library_add_to_decklist.setObjectName("PrimaryButton")
+        self.library_add_to_decklist.clicked.connect(self.add_library_to_decklist)
         transfer.addWidget(self.library_send_upscaler)
-        transfer.addWidget(self.library_send_arranger)
+        transfer.addWidget(self.library_add_to_decklist)
         details_scroll = QScrollArea()
         details_scroll.setObjectName("LibraryDetailsScroll")
         details_scroll.setWidgetResizable(True)
@@ -348,13 +404,7 @@ class LibraryWorkflowMixin:
         splitter.setSizes([650, 360])
         layout.addWidget(splitter, 1)
 
-        self.library_status = self._status_label(
-            "Import images or paste a Limitless-format decklist.", "Library"
-        )
-        status_layout = QHBoxLayout()
-        status_layout.setContentsMargins(0, 0, 0, 12)
-        status_layout.addWidget(self.library_status)
-        layout.addLayout(status_layout)
+        self.library_status = self._status_label("", "Library", display=False)
         self._refresh_library_grid()
         return page
 
@@ -584,7 +634,7 @@ class LibraryWorkflowMixin:
             self.library_open_original.setEnabled(False)
             self.library_open_upscaled.setEnabled(False)
             self.library_send_upscaler.setEnabled(False)
-            self.library_send_arranger.setEnabled(False)
+            self.library_add_to_decklist.setEnabled(False)
             return
 
         self._set_library_preview_paths(path)
@@ -621,7 +671,7 @@ class LibraryWorkflowMixin:
         self.library_open_original.setEnabled(path.is_file())
         self.library_open_upscaled.setEnabled(upscaled)
         self.library_send_upscaler.setEnabled(True)
-        self.library_send_arranger.setEnabled(True)
+        self.library_add_to_decklist.setEnabled(True)
 
     def import_library_images(self):
         paths, _selected_filter = QFileDialog.getOpenFileNames(
@@ -630,6 +680,11 @@ class LibraryWorkflowMixin:
             "",
             "Image files (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.gif);;All files (*)",
         )
+        if not paths:
+            return
+        self.add_library_images(paths)
+
+    def add_library_images(self, paths):
         if not paths:
             return
         try:
@@ -662,7 +717,7 @@ class LibraryWorkflowMixin:
         self.card_library = library
         self._library_quantity_by_path.clear()
         self._latest_deck_paths.clear()
-        self.send_deck_button.setEnabled(False)
+        self.send_deck_upscale_button.setEnabled(False)
         self._refresh_library_grid()
         self.library_status.setText("Library folder changed.")
 
@@ -693,15 +748,37 @@ class LibraryWorkflowMixin:
         self.queue_upscale_paths(paths)
         self.workflow_tabs.setCurrentIndex(1)
 
-    def send_library_to_arranger(self):
+    def add_library_to_decklist(self):
         paths = self._selected_library_paths()
         if not paths:
             path = self._current_library_path()
             paths = [path] if path else []
-        self._send_paths_to_arranger(paths)
+        self._add_paths_to_decklist(paths)
 
-    def send_fetched_deck_to_arranger(self):
-        self._send_paths_to_arranger(self._latest_deck_paths)
+    def send_fetched_deck_to_upscale(self):
+        if not self._latest_deck_paths:
+            return
+        library_paths = []
+        outside_library = []
+        for path in self._latest_deck_paths:
+            try:
+                self.card_library.category_for_source(path)
+            except ValueError:
+                outside_library.append(path)
+            else:
+                library_paths.append(path)
+        if outside_library:
+            QMessageBox.information(
+                self,
+                "Images outside the library",
+                "Only card-library originals can be queued. Import these images into the "
+                "Library first:\n\n{}".format(
+                    "\n".join(path.name for path in outside_library[:8])
+                ),
+            )
+        if library_paths:
+            self.queue_upscale_paths(library_paths)
+            self.workflow_tabs.setCurrentIndex(1)
 
     def queue_missing_arranger_upscales(self):
         missing = [
@@ -735,7 +812,7 @@ class LibraryWorkflowMixin:
                 self, "No missing upscales", "Every arranged card has an available upscale."
             )
 
-    def _send_paths_to_arranger(self, paths):
+    def _add_paths_to_decklist(self, paths):
         if not paths:
             return
 
@@ -756,63 +833,385 @@ class LibraryWorkflowMixin:
             self.snapshot()
             self.cards.extend(additions)
             self.refresh_cards()
-            self.workflow_tabs.setCurrentIndex(2)
             self.library_status.setText(
-                "{} image(s) sent to arranger.".format(len(additions))
+                "{} image(s) added to the decklist.".format(len(additions))
             )
         else:
-            self.library_status.setText("The selected images are already in the arranger.")
+            self.library_status.setText("The selected images are already in the decklist.")
 
-    def open_limitless_import(self):
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Import Limitless decklist")
-        dialog.resize(640, 560)
-        dialog.setMinimumSize(520, 440)
-        dialog.setModal(True)
-        layout = QVBoxLayout(dialog)
-        layout.addWidget(QLabel("Paste Limitless-format card rows. The list is parsed locally."))
-        editor = QPlainTextEdit()
-        editor.setPlaceholderText("4 Duskull PRE 35\n2 Ultra Ball MEG 131")
-        layout.addWidget(editor, 1)
-        progress = QProgressBar()
-        progress.setVisible(False)
-        layout.addWidget(progress)
-        status = self._status_label(
-            "Downloaded originals are added to the library; upscaling is a separate step.",
-            "Library",
+    def _set_decklist_text(self, text):
+        if self.library_decklist_editor.toPlainText() == text:
+            return
+        signals_were_blocked = self.library_decklist_editor.blockSignals(True)
+        try:
+            self.library_decklist_editor.setPlainText(text)
+        finally:
+            self.library_decklist_editor.blockSignals(signals_were_blocked)
+
+    def _decklist_editor_changed(self):
+        if not self._building:
+            self._queue_decklist_sync()
+
+    def _queue_decklist_sync(self):
+        self._latest_deck_paths = []
+        self.send_deck_upscale_button.setEnabled(False)
+        self._decklist_sync_timer.start()
+
+    @staticmethod
+    def _merge_decklist_entry(entries, positions, kind, key, value, quantity, line_number):
+        if not 1 <= quantity <= MAX_CARD_COPIES:
+            raise DeckListError(
+                "Line {}: quantity must be between 1 and {}.".format(
+                    line_number, MAX_CARD_COPIES
+                )
+            )
+        index = positions.get(key)
+        if index is None:
+            positions[key] = len(entries)
+            entries.append(
+                {"kind": kind, "value": value, "quantity": quantity}
+            )
+            return
+        entry = entries[index]
+        total = entry["quantity"] + quantity
+        if total > MAX_CARD_COPIES:
+            raise DeckListError(
+                "Line {}: combined quantity for a card exceeds {}.".format(
+                    line_number, MAX_CARD_COPIES
+                )
+            )
+        entry["quantity"] = total
+
+    def _parse_arranger_decklist(self, text):
+        lines = text.splitlines()
+        regular_lines = [
+            "" if _LOCAL_DECKLIST_ROW.fullmatch(line.strip()) else line
+            for line in lines
+        ]
+        has_regular_rows = any(
+            line.strip()
+            and not line.strip().startswith("#")
+            and not _DECKLIST_SECTION.fullmatch(line.strip())
+            for line in regular_lines
         )
-        status.setWordWrap(True)
-        layout.addWidget(status)
-        buttons = QHBoxLayout()
-        buttons.addStretch(1)
-        close_button = QPushButton("Close")
-        fetch_button = QPushButton("Fetch card images")
-        fetch_button.setObjectName("AccentButton")
-        buttons.addWidget(close_button)
-        buttons.addWidget(fetch_button)
-        layout.addLayout(buttons)
-        cancel_event = threading.Event()
-        self._library_import_cancel = cancel_event
-        events = queue.Queue()
-        state = {"active": False}
-        timer = QTimer(dialog)
+        if has_regular_rows:
+            parse_decklist("\n".join(regular_lines))
 
-        def finish_import(payload):
-            saved, failures, cancelled = payload
-            state["active"] = False
-            fetch_button.setEnabled(True)
-            close_button.setEnabled(True)
-            close_button.setText("Close")
-            progress.setVisible(False)
-            for path, quantity in saved:
-                self._library_quantity_by_path[
+        entries = []
+        positions = {}
+        for line_number, raw_line in enumerate(lines, start=1):
+            line = raw_line.strip()
+            if not line or line.startswith("#") or _DECKLIST_SECTION.fullmatch(line):
+                continue
+            local_match = _LOCAL_DECKLIST_ROW.fullmatch(line)
+            if local_match:
+                quantity = int(local_match.group(1))
+                try:
+                    local_path_text = json.loads(local_match.group(2))
+                except json.JSONDecodeError as error:
+                    raise DeckListError(
+                        "Line {}: local image path must be a JSON-quoted string.".format(
+                            line_number
+                        )
+                    ) from error
+                if not isinstance(local_path_text, str):
+                    raise DeckListError(
+                        "Line {}: local image path must be a string.".format(line_number)
+                    )
+                local_path = Path(local_path_text).expanduser()
+                if not local_path.is_absolute():
+                    raise DeckListError(
+                        "Line {}: local image path must be absolute.".format(line_number)
+                    )
+                local_path = Path(os.path.abspath(local_path))
+                if (
+                    not local_path.is_file()
+                    or local_path.suffix.lower() not in SUPPORTED_SUFFIXES
+                ):
+                    raise DeckListError(
+                        "Line {}: local image file was not found or is unsupported.".format(
+                            line_number
+                        )
+                    )
+                try:
+                    with Image.open(local_path) as image:
+                        image.verify()
+                except OSError as error:
+                    raise DeckListError(
+                        "Line {}: local image could not be read: {}".format(
+                            line_number, error
+                        )
+                    ) from error
+                key = ("local", os.path.normcase(os.path.abspath(local_path)))
+                self._merge_decklist_entry(
+                    entries,
+                    positions,
+                    "local",
+                    key,
+                    local_path,
+                    quantity,
+                    line_number,
+                )
+                continue
+
+            card = parse_decklist(line)[0]
+            key = ("limitless", card.key)
+            self._merge_decklist_entry(
+                entries,
+                positions,
+                "limitless",
+                key,
+                card,
+                card.quantity,
+                line_number,
+            )
+        return entries
+
+    def _deck_card_for_path(self, path):
+        key = os.path.normcase(os.path.abspath(path))
+        card = self._limitless_cards_by_path.get(key)
+        if card is not None:
+            return card
+        try:
+            if self.card_library.category_for_source(Path(path)) != "Limitless":
+                return None
+        except ValueError:
+            return None
+        match = _LIMITLESS_IMAGE_NAME.fullmatch(Path(path).stem)
+        if match is None:
+            return None
+        name = match.group("name").replace("_", " ").strip()
+        if not name:
+            return None
+        return DeckCard(
+            1,
+            name,
+            match.group("set").upper(),
+            str(int(match.group("number"))),
+        )
+
+    def _sync_decklist_from_arranger(self):
+        if (
+            self._building
+            or not hasattr(self, "library_decklist_editor")
+        ):
+            return
+        if self._decklist_sync_timer is not None:
+            self._decklist_sync_timer.stop()
+        if self._library_import_active:
+            self._decklist_sync_superseded = True
+            self._library_import_cancel.set()
+        lines = []
+        paths = []
+        for card in self.cards:
+            path = Path(card.path)
+            paths.append(path)
+            deck_card = self._deck_card_for_path(path)
+            if deck_card is not None:
+                lines.append(
+                    "{} {} {} {}".format(
+                        card.count,
+                        deck_card.name,
+                        deck_card.set_code,
+                        deck_card.number,
+                    )
+                )
+            else:
+                lines.append(
+                    "@local {} {}".format(
+                        card.count,
+                        json.dumps(os.path.abspath(path)),
+                    )
+                )
+        self._latest_deck_paths = paths
+        self.send_deck_upscale_button.setEnabled(bool(paths))
+        self._set_decklist_text("\n".join(lines))
+
+    def _apply_decklist_entries(self, resolved_entries, record_undo=True):
+        current_cards = {
+            os.path.normcase(os.path.abspath(card.path)): card
+            for card in self.cards
+        }
+        cards = []
+        for path, quantity, deck_card in resolved_entries:
+            key = os.path.normcase(os.path.abspath(path))
+            if deck_card is not None:
+                self._limitless_cards_by_path[key] = DeckCard(
+                    1, deck_card.name, deck_card.set_code, deck_card.number
+                )
+            current = current_cards.get(key)
+            upscaled_path = (
+                current.upscaled_path if current is not None else None
+            )
+            if upscaled_path is None:
+                try:
+                    output = self.card_library.existing_upscaled_path_for(path)
+                except ValueError:
+                    output = None
+                upscaled_path = str(output) if output is not None else None
+            cards.append(Card(str(path), quantity, upscaled_path))
+
+        if cards != self.cards:
+            if record_undo:
+                self.snapshot()
+            self.cards = cards
+            self.page_index = 0
+            self.refresh_cards()
+        else:
+            self._sync_decklist_from_arranger()
+
+    def sync_decklist_to_arranger(self, record_undo=None):
+        self._decklist_sync_timer.stop()
+        if record_undo is None:
+            record_undo = not getattr(self, "_loading_project", False)
+        if self._library_import_active:
+            self._decklist_sync_pending = True
+            self._decklist_sync_pending_record_undo = record_undo
+            self._decklist_sync_superseded = True
+            self._library_import_cancel.set()
+            return
+        try:
+            entries = self._parse_arranger_decklist(
+                self.library_decklist_editor.toPlainText()
+            )
+        except DeckListError as error:
+            self.limitless_status.setText(
+                "Decklist not synced: {}".format(error)
+            )
+            return
+
+        if not entries:
+            self._latest_deck_paths = []
+            self.send_deck_upscale_button.setEnabled(False)
+            self._apply_decklist_entries(
+                [], record_undo=record_undo
+            )
+            if not record_undo:
+                self._saved_project_data = self.project_data()
+            self.limitless_status.setText("Empty decklist; Arrange was cleared.")
+            return
+
+        if not any(entry["kind"] == "limitless" for entry in entries):
+            resolved = [
+                (entry["value"], entry["quantity"], None)
+                for entry in entries
+            ]
+            self._apply_decklist_entries(
+                resolved, record_undo=record_undo
+            )
+            if not record_undo:
+                self._saved_project_data = self.project_data()
+            self.limitless_status.setText("Arrange synced from the decklist.")
+            return
+
+        self._library_import_cancel.clear()
+        self._library_import_active = True
+        self._decklist_sync_superseded = False
+        self._decklist_sync_record_undo = record_undo
+        self._latest_deck_paths = []
+        self.send_deck_upscale_button.setEnabled(False)
+        self.library_decklist_editor.setEnabled(False)
+        self.limitless_fetch_button.setEnabled(False)
+        self.limitless_cancel_button.setEnabled(True)
+        self.library_choose_folder_button.setEnabled(False)
+        self.limitless_progress.setVisible(True)
+        self.limitless_progress.setMaximum(len(entries))
+        self.limitless_progress.setValue(0)
+        self.limitless_status.setText("Syncing decklist and fetching missing images…")
+        self._library_import_timer.start(50)
+
+        def download():
+            resolved = []
+            failures = []
+            cancelled = False
+            library = self.card_library
+            for index, entry in enumerate(entries):
+                if self._library_import_cancel.is_set():
+                    cancelled = True
+                    break
+                value = entry["value"]
+                quantity = entry["quantity"]
+                if entry["kind"] == "local":
+                    path = value
+                    if not path.is_file():
+                        failures.append("{}: local image file was not found.".format(path.name))
+                        continue
+                    deck_card = None
+                    name = path.name
+                else:
+                    deck_card = DeckCard(
+                        quantity, value.name, value.set_code, value.number
+                    )
+                    name = deck_card.display_name
+                    try:
+                        path = library.add_limitless_card(deck_card)
+                    except (CardImageFetchError, OSError, ValueError) as error:
+                        failures.append("{}: {}".format(name, error))
+                        self._library_import_events.put(
+                            ("progress", (index + 1, len(entries), name))
+                        )
+                        continue
+                resolved.append((path, quantity, deck_card))
+                self._library_import_events.put(
+                    ("progress", (index + 1, len(entries), name))
+                )
+            if self._library_import_cancel.is_set():
+                cancelled = True
+            self._library_import_events.put(
+                ("finished", (tuple(resolved), tuple(failures), cancelled))
+            )
+
+        self._library_import_thread = threading.Thread(target=download, daemon=True)
+        self._library_import_thread.start()
+
+    def start_limitless_import(self):
+        self.sync_decklist_to_arranger()
+
+    def poll_library_import(self):
+        while True:
+            try:
+                event, value = self._library_import_events.get_nowait()
+            except queue.Empty:
+                break
+            if event == "progress":
+                complete, total, name = value
+                self.limitless_progress.setMaximum(total)
+                self.limitless_progress.setValue(complete)
+                self.limitless_status.setText(
+                    "Fetching {} of {}: {}".format(complete, total, name)
+                )
+            elif event == "finished":
+                self._library_import_timer.stop()
+                self.finish_limitless_import(value)
+
+    def finish_limitless_import(self, payload):
+        resolved, failures, cancelled = payload
+        self._library_import_active = False
+        self.limitless_fetch_button.setEnabled(True)
+        self.limitless_cancel_button.setEnabled(False)
+        self.library_choose_folder_button.setEnabled(True)
+        self.library_decklist_editor.setEnabled(True)
+        self.limitless_progress.setVisible(False)
+        saved = [(path, quantity) for path, quantity, _deck_card in resolved]
+        for path, quantity, deck_card in resolved:
+            self._library_quantity_by_path[
+                os.path.normcase(os.path.abspath(path))
+            ] = quantity
+            if deck_card is not None:
+                self._limitless_cards_by_path[
                     os.path.normcase(os.path.abspath(path))
-                ] = quantity
-            self._refresh_library_grid(saved[-1][0] if saved else None)
-            self._latest_deck_paths = [path for path, _quantity in saved]
-            self.send_deck_button.setEnabled(bool(self._latest_deck_paths))
-            status.setText(
-                "Fetched {} image(s); {} failed{}.".format(
+                ] = DeckCard(1, deck_card.name, deck_card.set_code, deck_card.number)
+        self._refresh_library_grid(saved[-1][0] if saved else None)
+        if self._decklist_sync_superseded:
+            self._decklist_sync_superseded = False
+            self.limitless_status.setText(
+                "Decklist sync superseded; the current arrangement was preserved."
+            )
+            self._schedule_pending_decklist_sync()
+            return
+        if failures or cancelled:
+            self.limitless_status.setText(
+                "Decklist was not synced: {} image(s) fetched; {} failed{}.".format(
                     len(saved),
                     len(failures),
                     " · cancelled" if cancelled else "",
@@ -822,82 +1221,44 @@ class LibraryWorkflowMixin:
                 details = "\n".join(failures[:8])
                 if len(failures) > 8:
                     details += "\n…and {} more.".format(len(failures) - 8)
-                QMessageBox.warning(dialog, "Some images could not be fetched", details)
-            self.library_status.setText(
-                "{} Limitless original(s) added to the library.".format(len(saved))
-            )
+                QMessageBox.warning(self, "Some images could not be fetched", details)
+            self._schedule_pending_decklist_sync()
+            return
 
-        def poll_import():
-            while True:
-                try:
-                    event, value = events.get_nowait()
-                except queue.Empty:
-                    break
-                if event == "progress":
-                    complete, total, name = value
-                    progress.setMaximum(total)
-                    progress.setValue(complete)
-                    status.setText("Fetching {} of {}: {}".format(complete, total, name))
-                elif event == "finished":
-                    timer.stop()
-                    finish_import(value)
+        self._latest_deck_paths = [path for path, _quantity in saved]
+        self._apply_decklist_entries(
+            resolved, record_undo=self._decklist_sync_record_undo
+        )
+        if not self._decklist_sync_record_undo:
+            self._saved_project_data = self.project_data()
+        self.send_deck_upscale_button.setEnabled(bool(self._latest_deck_paths))
+        self.limitless_status.setText(
+            "Decklist synced to Arrange; {} image(s) ready.".format(len(saved))
+        )
+        self.library_status.setText(
+            "{} image(s) synchronized from the decklist.".format(len(saved))
+        )
+        self._schedule_pending_decklist_sync()
 
-        def start_import():
-            if state["active"]:
-                return
-            try:
-                cards = parse_decklist(editor.toPlainText())
-            except DeckListError as error:
-                QMessageBox.critical(dialog, "Invalid decklist", str(error))
-                return
-            cancel_event.clear()
-            state["active"] = True
-            fetch_button.setEnabled(False)
-            close_button.setText("Cancel download")
-            progress.setVisible(True)
-            progress.setMaximum(len(cards))
-            progress.setValue(0)
-            status.setText("Fetching full-size card images…")
-            timer.start(50)
+    def _schedule_pending_decklist_sync(self):
+        if not self._decklist_sync_pending:
+            return
+        self._decklist_sync_pending = False
+        record_undo = self._decklist_sync_pending_record_undo
+        QTimer.singleShot(
+            0, lambda: self.sync_decklist_to_arranger(record_undo=record_undo)
+        )
 
-            def download():
-                saved = []
-                failures = []
-                cancelled = False
-                originals = self.card_library.root / "Limitless" / "originals"
-                try:
-                    originals.mkdir(parents=True, exist_ok=True)
-                    for index, card in enumerate(cards):
-                        if cancel_event.is_set():
-                            cancelled = True
-                            break
-                        try:
-                            path = self.card_library.add_limitless_card(card)
-                            saved.append((path, card.quantity))
-                        except (CardImageFetchError, OSError, ValueError) as error:
-                            failures.append("{}: {}".format(card.display_name, error))
-                        events.put(("progress", (index + 1, len(cards), card.display_name)))
-                except OSError as error:
-                    failures.append(str(error))
-                if cancel_event.is_set():
-                    cancelled = True
-                events.put(("finished", (tuple(saved), tuple(failures), cancelled)))
-
-            self._library_import_thread = threading.Thread(target=download, daemon=True)
-            self._library_import_thread.start()
-
-        def cancel_or_close():
-            if state["active"]:
-                cancel_event.set()
-                status.setText("Cancelling after the current card image…")
-                return
-            dialog.reject()
-
-        fetch_button.clicked.connect(start_import)
-        close_button.clicked.connect(cancel_or_close)
-        dialog.rejected.connect(lambda: cancel_event.set())
-        timer.timeout.connect(poll_import)
-        dialog.exec()
+    def cancel_limitless_import(self):
+        if not self._library_import_active:
+            return
+        self._library_import_cancel.set()
+        self.limitless_cancel_button.setEnabled(False)
+        self.limitless_status.setText("Cancelling after the current card image…")
 
     def _stop_library_workflow(self):
         self._library_import_cancel.set()
+        if self._library_import_timer is not None:
+            self._library_import_timer.stop()
+        if self._decklist_sync_timer is not None:
+            self._decklist_sync_timer.stop()

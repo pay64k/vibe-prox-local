@@ -98,6 +98,66 @@ def font_at_size(size):
     return ImageFont.load_default()
 
 
+def _cut_mark_width(settings, dpi, is_preview):
+    mark_width = int(settings["cut_line_width"])
+    if is_preview:
+        mark_width = max(
+            1,
+            round(mark_width * dpi / float(settings["dpi"])),
+        )
+    return mark_width
+
+
+def _draw_partial_corner_marks(draw, bounds, corner_marks, mark_width, dpi):
+    x1, y1, x2, y2 = bounds
+    length = max(1, round(5 * dpi / MM_PER_INCH))
+    top_left, top_right, bottom_right, bottom_left = corner_marks
+    if top_left:
+        draw.line(
+            (x1, y1 + 1, x1, y1 + length + 1),
+            fill="#00ff00",
+            width=mark_width,
+        )
+        draw.line(
+            (x1 + 1, y1, x1 + length + 1, y1),
+            fill="#00ff00",
+            width=mark_width,
+        )
+    if top_right:
+        draw.line(
+            (x2, y1 + 1, x2, y1 + length + 1),
+            fill="#00ff00",
+            width=mark_width,
+        )
+        draw.line(
+            (x2 - length - 1, y1, x2 - 1, y1),
+            fill="#00ff00",
+            width=mark_width,
+        )
+    if bottom_right:
+        draw.line(
+            (x2, y2 - length - 1, x2, y2 - 1),
+            fill="#00ff00",
+            width=mark_width,
+        )
+        draw.line(
+            (x2 - length - 1, y2, x2 - 1, y2),
+            fill="#00ff00",
+            width=mark_width,
+        )
+    if bottom_left:
+        draw.line(
+            (x1, y2 - length - 1, x1, y2 - 1),
+            fill="#00ff00",
+            width=mark_width,
+        )
+        draw.line(
+            (x1 + 1, y2, x1 + length + 1, y2),
+            fill="#00ff00",
+            width=mark_width,
+        )
+
+
 def draw_card(
     page,
     card,
@@ -111,6 +171,7 @@ def draw_card(
     image_cache=None,
     is_preview=False,
     card_content=None,
+    corner_marks=(False, False, False, False),
 ):
     bleed_px = round(float(settings["bleed"]) * dpi / MM_PER_INCH)
     full_w = card_w_px + 2 * bleed_px
@@ -137,30 +198,34 @@ def draw_card(
     else:
         page.paste(content, (x - bleed_px, y - bleed_px))
 
-    if settings["cut_lines"]:
+    if settings["cut_lines"] or settings.get("partial_cut_marks", False):
         draw = ImageDraw.Draw(page)
-        mark_width = int(settings["cut_line_width"])
-        if is_preview:
-            mark_width = max(
-                1,
-                round(mark_width * dpi / float(settings["dpi"])),
-            )
+        mark_width = _cut_mark_width(settings, dpi, is_preview)
         offset = max(1, (mark_width + 1) // 2)
         x1, y1 = x - offset, y - offset
         x2, y2 = x + card_w_px + offset, y + card_h_px + offset
-        top, right, bottom, left = trim_sides
-        if top:
-            for px in (x1, x2):
-                draw.line((px, 0, px, y1), fill="black", width=mark_width)
-        if right:
-            for py in (y1, y2):
-                draw.line((x2, py, page.width - 1, py), fill="black", width=mark_width)
-        if bottom:
-            for px in (x1, x2):
-                draw.line((px, y2, px, page.height - 1), fill="black", width=mark_width)
-        if left:
-            for py in (y1, y2):
-                draw.line((0, py, x1, py), fill="black", width=mark_width)
+        if settings["cut_lines"]:
+            top, right, bottom, left = trim_sides
+            if top:
+                for px in (x1, x2):
+                    draw.line((px, 0, px, y1), fill="black", width=mark_width)
+            if right:
+                for py in (y1, y2):
+                    draw.line((x2, py, page.width - 1, py), fill="black", width=mark_width)
+            if bottom:
+                for px in (x1, x2):
+                    draw.line((px, y2, px, page.height - 1), fill="black", width=mark_width)
+            if left:
+                for py in (y1, y2):
+                    draw.line((0, py, x1, py), fill="black", width=mark_width)
+        if settings.get("partial_cut_marks", False):
+            _draw_partial_corner_marks(
+                draw,
+                (x1, y1, x2, y2),
+                corner_marks,
+                mark_width,
+                dpi,
+            )
 
 
 def _preload_preview_images(page_items, settings, size_px, image_cache):
@@ -215,6 +280,10 @@ def render_page(settings, layout, page_items, dpi=96, is_preview=False, image_ca
     card_w = round(float(settings["card_width"]) * dpi / MM_PER_INCH)
     card_h = round(float(settings["card_height"]) * dpi / MM_PER_INCH)
     bleed_px = round(layout["bleed"] * dpi / MM_PER_INCH)
+    occupied_cells = {
+        (index // layout["columns"], index % layout["columns"])
+        for index in range(len(page_items))
+    }
     row_count = math.ceil(len(page_items) / layout["columns"]) if page_items else 0
     preview_images = {}
     preview_failures = {}
@@ -225,17 +294,33 @@ def render_page(settings, layout, page_items, dpi=96, is_preview=False, image_ca
             (card_w, card_h),
             image_cache,
         )
+    partial_marks = []
     for index, (card, _copy_number) in enumerate(page_items):
         row, column = divmod(index, layout["columns"])
         x = round(layout["column_positions"][column] * dpi / MM_PER_INCH) + bleed_px
         y = round(layout["row_positions"][row] * dpi / MM_PER_INCH) + bleed_px
-        cards_in_row = min(layout["columns"], len(page_items) - row * layout["columns"])
         trim_sides = (
-            row == 0,
-            column == cards_in_row - 1,
-            row == row_count - 1,
-            column == 0,
+            (row - 1, column) not in occupied_cells,
+            (row, column + 1) not in occupied_cells,
+            (row + 1, column) not in occupied_cells,
+            (row, column - 1) not in occupied_cells,
         )
+        corner_marks = (
+            trim_sides[0] and trim_sides[3],
+            trim_sides[0] and trim_sides[1],
+            trim_sides[2] and trim_sides[1],
+            trim_sides[2] and trim_sides[3],
+        )
+        if settings.get("partial_cut_marks", False):
+            mark_width = _cut_mark_width(settings, dpi, is_preview)
+            offset = max(1, (mark_width + 1) // 2)
+            partial_marks.append(
+                (
+                    (x - offset, y - offset, x + card_w + offset, y + card_h + offset),
+                    corner_marks,
+                    mark_width,
+                )
+            )
         try:
             if index in preview_failures:
                 raise preview_failures[index]
@@ -252,6 +337,7 @@ def render_page(settings, layout, page_items, dpi=96, is_preview=False, image_ca
                 image_cache,
                 is_preview,
                 preview_images.get(index),
+                (False, False, False, False),
             )
         except OSError:
             if not is_preview:
@@ -259,6 +345,33 @@ def render_page(settings, layout, page_items, dpi=96, is_preview=False, image_ca
             draw = ImageDraw.Draw(page)
             draw.rectangle((x, y, x + card_w, y + card_h), fill="#ffe5e5", outline="#cc2222", width=2)
             draw.text((x + card_w // 2, y + card_h // 2), "IMAGE MISSING", fill="#aa0000", font=font_at_size(max(8, dpi // 20)), anchor="mm")
+    if settings["cut_lines"] and row_count:
+        mark_width = _cut_mark_width(settings, dpi, is_preview)
+        offset = max(1, (mark_width + 1) // 2)
+        start_y = (
+            round(layout["row_positions"][row_count - 1] * dpi / MM_PER_INCH)
+            + bleed_px
+            - offset
+        )
+        last_row_card_count = min(
+            layout["columns"],
+            len(page_items) - (row_count - 1) * layout["columns"],
+        )
+        draw = ImageDraw.Draw(page)
+        for column_position in layout["column_positions"][last_row_card_count:]:
+            x = round(column_position * dpi / MM_PER_INCH) + bleed_px
+            x2 = x + card_w + offset
+            draw.line((x2, start_y, x2, page.height - 1), fill="black", width=mark_width)
+    if partial_marks:
+        draw = ImageDraw.Draw(page)
+        for bounds, corner_marks, mark_width in partial_marks:
+            _draw_partial_corner_marks(
+                draw,
+                bounds,
+                corner_marks,
+                mark_width,
+                dpi,
+            )
     if settings.get("debug_mode", False) and not is_preview:
         draw_debug_dimensions(page, settings, layout, len(page_items), dpi, font_at_size)
     return page
