@@ -4,7 +4,16 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import (
+    QAbstractAnimation,
+    QEasingCurve,
+    QSettings,
+    QSize,
+    Qt,
+    QTimer,
+    QVariantAnimation,
+    Signal,
+)
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -64,6 +73,78 @@ class AppHeader(QFrame):
         margins = layout.contentsMargins()
         available_width = self.contentsRect().width() - margins.left() - margins.right()
         tab_bar.setFixedWidth(int(available_width * 0.7))
+
+
+class WorkflowTabBar(QTabBar):
+    ANIMATION_DURATION_MS = 500
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._tab_progress = {}
+        self._tab_animations = {}
+        self._hovered_index = -1
+        self.setMouseTracking(True)
+        self.currentChanged.connect(self._update_expansions)
+
+    def add_workflow_tab(self, icon, text):
+        index = self.addTab(icon, text)
+        self._tab_progress[index] = 1.0 if index == self.currentIndex() else 0.0
+        animation = QVariantAnimation(self)
+        animation.setDuration(self.ANIMATION_DURATION_MS)
+        animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        animation.valueChanged.connect(
+            lambda value, tab_index=index: self._set_tab_progress(tab_index, value)
+        )
+        self._tab_animations[index] = animation
+        return index
+
+    def tabSizeHint(self, index):
+        size = super().tabSizeHint(index)
+        if index not in self._tab_progress:
+            return size
+        text_width = self.fontMetrics().horizontalAdvance(self.tabText(index))
+        collapsed_width = size.width() - text_width
+        size.setWidth(
+            round(collapsed_width + text_width * self._tab_progress[index])
+        )
+        return size
+
+    def mouseMoveEvent(self, event):
+        index = self.tabAt(event.position().toPoint())
+        if index != self._hovered_index:
+            self._hovered_index = index
+            self._update_expansions()
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event):
+        self._hovered_index = -1
+        self._update_expansions()
+        super().leaveEvent(event)
+
+    def _update_expansions(self, _index=None):
+        for index, animation in self._tab_animations.items():
+            target = (
+                1.0
+                if index in (self.currentIndex(), self._hovered_index)
+                else 0.0
+            )
+            if (
+                animation.endValue() == target
+                and animation.state() != QAbstractAnimation.State.Stopped
+            ):
+                continue
+            if self._tab_progress[index] == target:
+                continue
+            animation.stop()
+            animation.setStartValue(self._tab_progress[index])
+            animation.setEndValue(target)
+            animation.start()
+
+    def _set_tab_progress(self, index, value):
+        self._tab_progress[index] = float(value)
+        self.setTabText(index, self.tabText(index))
+        self.updateGeometry()
+        self.update()
 
 
 class UIMixin:
@@ -154,7 +235,7 @@ class UIMixin:
         self.workflow_tabs.addTab(self._build_exporter_page(), "Export")
         self.workflow_tabs.tabBar().hide()
         for index in range(self.workflow_tabs.count()):
-            self.workflow_tab_bar.addTab(
+            self.workflow_tab_bar.add_workflow_tab(
                 self.workflow_tab_icons[index],
                 self.workflow_tabs.tabText(index),
             )
@@ -267,10 +348,11 @@ class UIMixin:
         brand.addWidget(QLabel("v{}".format(APP_VERSION), objectName="Eyebrow"))
         layout.addLayout(brand)
         layout.addSpacing(12)
-        self.workflow_tab_bar = QTabBar(header)
+        self.workflow_tab_bar = WorkflowTabBar(header)
         self.workflow_tab_bar.setObjectName("WorkflowTabBar")
+        self.workflow_tab_bar.setDrawBase(False)
         self.workflow_tab_bar.setIconSize(QSize(24, 24))
-        self.workflow_tab_bar.setExpanding(True)
+        self.workflow_tab_bar.setExpanding(False)
         self.workflow_tab_bar.setUsesScrollButtons(False)
         self.workflow_tab_bar.setElideMode(Qt.TextElideMode.ElideRight)
         header.workflow_tab_bar = self.workflow_tab_bar
