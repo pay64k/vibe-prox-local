@@ -110,18 +110,47 @@ class ThemeMixin:
                 color: {text}; background: {panel}; font-weight: 700;
                 border: 0;
             }}
-            QTabBar#WorkflowTabBar {{ background: transparent; }}
-            QTabBar#WorkflowTabBar::tab {{
-                color: {text}; background: #3b2b3a; border: 1px solid #60435a;
-                border-radius: 7px; padding: 6px 10px; margin: 0 3px 0 0;
+            QTabBar#WorkflowTabBar {{
+                background: transparent; padding: 3px 0;
             }}
-            QTabBar#WorkflowTabBar::tab:hover {{ background: #53374e; }}
+            QTabBar#WorkflowTabBar::tab {{
+                color: {muted};
+                background: qlineargradient(
+                    x1: 0, y1: 0, x2: 1, y2: 1,
+                    stop: 0 #1c242e, stop: 1 #131820
+                );
+                border-top: 1px solid #11161d;
+                border-left: 1px solid #11161d;
+                border-right: 1px solid #303a47;
+                border-bottom: 1px solid #303a47;
+                border-radius: 13px; padding: 7px 13px;
+                margin: 4px 4px 1px 0;
+            }}
+            QTabBar#WorkflowTabBar::tab:hover {{
+                color: {text};
+                background: qlineargradient(
+                    x1: 0, y1: 0, x2: 1, y2: 1,
+                    stop: 0 #242e3a, stop: 1 #171e27
+                );
+            }}
             QTabBar#WorkflowTabBar::tab:selected {{
-                color: #17111a; background: {primary}; border-color: {primary};
-                font-weight: 700;
+                color: #17111a;
+                background: qlineargradient(
+                    x1: 0, y1: 0, x2: 1, y2: 1,
+                    stop: 0 #ff9bdd, stop: 0.48 {primary}, stop: 1 #d84ca8
+                );
+                border-top: 1px solid #ffc0e8;
+                border-left: 1px solid #ffc0e8;
+                border-right: 1px solid #a93c82;
+                border-bottom: 1px solid #a93c82;
+                font-weight: 700; margin: 1px 4px 4px 0;
             }}
             QTabBar#WorkflowTabBar::tab:selected:hover {{
-                background: {primary_hover}; border-color: {primary_hover};
+                background: qlineargradient(
+                    x1: 0, y1: 0, x2: 1, y2: 1,
+                    stop: 0 #ffc1e9, stop: 0.48 {primary_hover}, stop: 1 #e55caf
+                );
+                border-top-color: #ffe0f4; border-left-color: #ffe0f4;
             }}
             QLineEdit, QTextEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
                 color: {text}; background: {panel}; border: 1px solid {line};
@@ -192,7 +221,9 @@ class ThemeMixin:
                 padding: 5px; border-radius: 7px;
             }}
             QMenu::item {{ padding: 7px 24px; border-radius: 4px; }}
-            QMenu::item:selected {{ color: {text}; background: {panel}; }}
+            QMenu::item:selected {{
+                color: {accent_text}; background: {accent};
+            }}
             QScrollBar:vertical {{
                 background: transparent; width: 10px; margin: 2px;
             }}

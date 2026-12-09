@@ -966,6 +966,16 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("QTabWidget, QTabBar", stylesheet)
         self.assertIn("QTabBar#WorkflowTabBar::tab:selected", stylesheet)
         self.assertIn(
+            "QMenu::item:selected {{\n                color: {}; background: {};\n            }}".format(
+                self.window.colors["accent_text"],
+                self.window.colors["accent"],
+            ),
+            stylesheet,
+        )
+        self.assertIn("stop: 0 #ff9bdd", stylesheet)
+        self.assertIn("border-top: 1px solid #11161d;", stylesheet)
+        self.assertIn("border-bottom: 1px solid #a93c82;", stylesheet)
+        self.assertIn(
             "background: {};".format(self.window.colors["primary"]),
             stylesheet,
         )
