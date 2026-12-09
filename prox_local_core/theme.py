@@ -97,6 +97,11 @@ class ThemeMixin:
                 background: transparent; padding: 0;
             }}
             QLabel#Brand {{ background: transparent; font-size: 13pt; font-weight: 750; }}
+            QWidget#HeaderUtilities {{ background: transparent; }}
+            QLabel#HeaderProjectName {{ color: {text}; font-weight: 700; }}
+            QLabel#ProjectDirtyIndicator {{
+                color: {primary_hover}; font-size: 8pt; font-weight: 700;
+            }}
             QLabel#Eyebrow {{
                 color: {muted}; background: transparent; font-size: 8pt; font-weight: 700;
                 letter-spacing: 1px;

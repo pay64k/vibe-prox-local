@@ -858,6 +858,7 @@ class LibraryWorkflowMixin:
             self.library_decklist_editor.blockSignals(signals_were_blocked)
 
     def _decklist_editor_changed(self):
+        self._update_header_project_state()
         if not self._building:
             self._queue_decklist_sync()
 

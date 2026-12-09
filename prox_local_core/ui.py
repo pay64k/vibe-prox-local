@@ -63,16 +63,53 @@ class StatusLabel(QLabel):
             self.messageChanged.emit(text)
 
 
+class ElidedLabel(QLabel):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._full_text = ""
+
+    def set_full_text(self, text):
+        self._full_text = str(text)
+        self._update_display_text()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._update_display_text()
+
+    def _update_display_text(self):
+        text = self.fontMetrics().elidedText(
+            self._full_text, Qt.TextElideMode.ElideRight, max(0, self.width())
+        )
+        if text != self.text():
+            super().setText(text)
+
+
 class AppHeader(QFrame):
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self.update_workflow_width()
+
+    def update_workflow_width(self):
         layout = self.layout()
         tab_bar = getattr(self, "workflow_tab_bar", None)
-        if layout is None or tab_bar is None:
+        utilities = getattr(self, "header_utilities", None)
+        if layout is None or tab_bar is None or utilities is None:
             return
         margins = layout.contentsMargins()
         available_width = self.contentsRect().width() - margins.left() - margins.right()
-        tab_bar.setFixedWidth(int(available_width * 0.7))
+        right_edge = (
+            self.contentsRect().x() + self.contentsRect().width() - margins.right()
+        )
+        max_tab_width = (
+            right_edge
+            - tab_bar.geometry().x()
+            - max(utilities.minimumWidth(), utilities.sizeHint().width())
+            - layout.spacing()
+        )
+        tab_bar.setFixedWidth(
+            max(0, min(int(available_width * 0.7), max_tab_width))
+        )
+        layout.activate()
 
 
 class WorkflowTabBar(QTabBar):
@@ -358,6 +395,53 @@ class UIMixin:
         header.workflow_tab_bar = self.workflow_tab_bar
         layout.addWidget(self.workflow_tab_bar)
         layout.addStretch(1)
+        utilities = QWidget(header, objectName="HeaderUtilities")
+        utilities.setMinimumWidth(264)
+        header.header_utilities = utilities
+        utilities_layout = QHBoxLayout(utilities)
+        utilities_layout.setContentsMargins(0, 0, 0, 0)
+        utilities_layout.setSpacing(5)
+        self.header_project_name = ElidedLabel()
+        self.header_project_name.setObjectName("HeaderProjectName")
+        self.header_project_name.setFixedWidth(140)
+        header.header_project_name = self.header_project_name
+        utilities_layout.addWidget(self.header_project_name)
+        self.header_dirty_indicator = QLabel(
+            "Unsaved changes", objectName="ProjectDirtyIndicator"
+        )
+        self.header_dirty_indicator.setFixedWidth(120)
+        self.header_dirty_indicator.setToolTip("This project has unsaved changes.")
+        utilities_layout.addWidget(self.header_dirty_indicator)
+
+        header_buttons = (
+            ("undo", "Undo", self.undo, "Ctrl+Z"),
+            ("redo", "Redo", self.redo, "Ctrl+Y"),
+            ("save", "Save project", self.save_project, "Ctrl+S"),
+        )
+        self.header_action_buttons = {}
+        for icon_name, label, command, shortcut in header_buttons:
+            icon_path = asset_directory / "{}.svg".format(icon_name)
+            icon = QIcon(str(icon_path))
+            if icon.isNull():
+                raise RuntimeError(
+                    "Could not load header action icon: {}".format(icon_path)
+                )
+            button = QPushButton(utilities)
+            button.setObjectName(
+                "PrimaryButton" if icon_name == "save" else "HeaderActionButton"
+            )
+            button.setIcon(icon)
+            button.setIconSize(QSize(20, 20))
+            button.setFixedSize(38, 38)
+            button.setToolTip("{} ({})".format(label, shortcut))
+            button.setAccessibleName(label)
+            button.clicked.connect(command)
+            utilities_layout.addWidget(button)
+            self.header_action_buttons[icon_name] = button
+        self.undo_button = self.header_action_buttons["undo"]
+        self.redo_button = self.header_action_buttons["redo"]
+        self.header_save_button = self.header_action_buttons["save"]
+        layout.addWidget(utilities)
         parent_layout.addWidget(header)
 
     def _build_console_panel(self):
@@ -592,15 +676,22 @@ class UIMixin:
         layout.addWidget(QLabel("Project name", objectName="Eyebrow"))
         self.project_name = QLineEdit()
         self.project_name.setPlaceholderText("Project name")
+        self.project_name.textChanged.connect(self._update_header_project_state)
         layout.addWidget(self.project_name)
         layout.addWidget(QLabel("Description", objectName="Eyebrow"))
         self.project_description = QTextEdit()
         self.project_description.setFixedHeight(52)
         self.project_description.setPlaceholderText("Project description")
+        self.project_description.textChanged.connect(
+            self._update_header_project_state
+        )
         layout.addWidget(self.project_description)
         layout.addWidget(QLabel("Decklist URL", objectName="Eyebrow"))
         self.project_decklist_url = QLineEdit()
         self.project_decklist_url.setPlaceholderText("https://")
+        self.project_decklist_url.textChanged.connect(
+            self._update_header_project_state
+        )
         layout.addWidget(self.project_decklist_url)
         self.status = self._status_label("", "Arrange")
         self.status.setWordWrap(True)
@@ -789,9 +880,29 @@ class UIMixin:
         try:
             settings = self.read_settings()
             self.settings = settings
+            self._update_header_project_state()
             self.schedule_redraw()
         except (ValueError, TypeError):
             self.status.setText("Check the layout values")
+            self._update_header_project_state()
+
+    def _update_header_project_state(self, *_args):
+        if not hasattr(self, "header_project_name") or not hasattr(
+            self, "project_name"
+        ):
+            return
+        name = self.project_name.text().strip()
+        if not name and self.project_path:
+            name = Path(self.project_path).name.removesuffix(".proxlocal.json")
+        if not name:
+            name = "Untitled project"
+        self.header_project_name.set_full_text(name)
+        self.header_project_name.setToolTip(name)
+        dirty = self.project_is_dirty()
+        self.header_dirty_indicator.setVisible(dirty)
+        self.undo_button.setEnabled(bool(self.history))
+        self.redo_button.setEnabled(bool(self.redo_history))
+        self.brand_header.update_workflow_width()
 
     def schedule_redraw(self, *_args):
         if self._redraw_timer is None:

@@ -134,6 +134,43 @@ class DesktopAppTests(unittest.TestCase):
         self.window.redo()
         self.assertEqual(len(self.window.cards), 2)
 
+    def test_header_project_actions_track_dirty_state_and_history(self):
+        self.assertEqual(
+            self.window.header_project_name.toolTip(), "Untitled project"
+        )
+        self.assertTrue(self.window.header_project_name.text().startswith("Untitled"))
+        self.assertFalse(self.window.header_dirty_indicator.isVisible())
+        self.assertFalse(self.window.undo_button.isEnabled())
+        self.assertFalse(self.window.redo_button.isEnabled())
+        for button in self.window.header_action_buttons.values():
+            self.assertFalse(button.icon().isNull())
+
+        self.window.project_name.setText("Header deck")
+        self.assertEqual(self.window.header_project_name.toolTip(), "Header deck")
+        self.assertTrue(self.window.header_project_name.text().startswith("Header"))
+        self.assertTrue(self.window.header_dirty_indicator.isVisible())
+
+        project_path = os.path.join(self.temp_dir.name, "header-deck.proxlocal.json")
+        self.window.project_path = project_path
+        QTest.mouseClick(self.window.header_save_button, Qt.MouseButton.LeftButton)
+        self.assertTrue(os.path.isfile(project_path))
+        self.assertFalse(self.window.header_dirty_indicator.isVisible())
+
+        self.window.snapshot()
+        self.window.cards.append(self.make_card("header-card.png"))
+        self.window.refresh_cards()
+        self.assertTrue(self.window.undo_button.isEnabled())
+        QTest.mouseClick(self.window.undo_button, Qt.MouseButton.LeftButton)
+        self.assertEqual(self.window.cards, [])
+        self.assertFalse(self.window.undo_button.isEnabled())
+        self.assertTrue(self.window.redo_button.isEnabled())
+        self.assertFalse(self.window.header_dirty_indicator.isVisible())
+
+        QTest.mouseClick(self.window.redo_button, Qt.MouseButton.LeftButton)
+        self.assertTrue(self.window.undo_button.isEnabled())
+        self.assertFalse(self.window.redo_button.isEnabled())
+        self.assertTrue(self.window.header_dirty_indicator.isVisible())
+
     def test_project_decklist_overrides_saved_arrangement_on_open(self):
         stored_card = self.make_card("stored-arrangement.png")
         decklist_card = self.make_card("decklist-source.png")
@@ -726,9 +763,13 @@ class DesktopAppTests(unittest.TestCase):
             - header_margins.left()
             - header_margins.right()
         )
-        self.assertEqual(
+        self.assertLessEqual(
             self.window.workflow_tab_bar.width(),
             int(available_header_width * 0.7),
+        )
+        self.assertLess(
+            self.window.workflow_tab_bar.geometry().right(),
+            self.window.header_project_name.parentWidget().geometry().left(),
         )
         self.window.resize(1200, 860)
         self.qt_app.processEvents()
@@ -737,10 +778,29 @@ class DesktopAppTests(unittest.TestCase):
             - header_margins.left()
             - header_margins.right()
         )
-        self.assertEqual(
+        self.assertLessEqual(
             self.window.workflow_tab_bar.width(),
             int(available_header_width * 0.7),
         )
+        self.assertLess(
+            self.window.workflow_tab_bar.geometry().right(),
+            self.window.header_project_name.parentWidget().geometry().left(),
+        )
+        self.window.resize(1040, 860)
+        self.qt_app.processEvents()
+        self.assertLess(
+            self.window.workflow_tab_bar.geometry().right(),
+            self.window.header_project_name.parentWidget().geometry().left(),
+        )
+        self.assertLessEqual(
+            self.window.header_project_name.parentWidget().geometry().right(),
+            self.window.brand_header.contentsRect().right(),
+        )
+        self.assertEqual(
+            self.window.header_project_name.parentWidget().objectName(),
+            "HeaderUtilities",
+        )
+        self.assertTrue(self.window.header_save_button.isVisible())
         self.assertFalse(self.window.workflow_tab_bar.expanding())
         self.assertFalse(self.window.workflow_tab_bar.usesScrollButtons())
         self.assertEqual(
