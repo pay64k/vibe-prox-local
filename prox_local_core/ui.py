@@ -4,7 +4,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt, QTimer, Signal
+from PySide6.QtCore import QSettings, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -154,7 +154,10 @@ class UIMixin:
         self.workflow_tabs.addTab(self._build_exporter_page(), "Export")
         self.workflow_tabs.tabBar().hide()
         for index in range(self.workflow_tabs.count()):
-            self.workflow_tab_bar.addTab(self.workflow_tabs.tabText(index))
+            self.workflow_tab_bar.addTab(
+                self.workflow_tab_icons[index],
+                self.workflow_tabs.tabText(index),
+            )
         self.workflow_tab_bar.currentChanged.connect(self.workflow_tabs.setCurrentIndex)
         self.workflow_tabs.currentChanged.connect(self.workflow_tab_bar.setCurrentIndex)
         self._syncing_preview_splitters = False
@@ -231,6 +234,15 @@ class UIMixin:
             Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
             / "assets"
         )
+        self.workflow_tab_icons = []
+        for icon_name in ("library.svg", "upscale.svg", "arrange.svg", "export.svg"):
+            icon_path = asset_directory / icon_name
+            icon = QIcon(str(icon_path))
+            if icon.isNull():
+                raise RuntimeError(
+                    "Could not load workflow icon: {}".format(icon_path)
+                )
+            self.workflow_tab_icons.append(icon)
         logo_path = asset_directory / "prox_local_logo.png"
         logo_pixmap = QPixmap(str(logo_path))
         if logo_pixmap.isNull():
@@ -257,6 +269,7 @@ class UIMixin:
         layout.addSpacing(12)
         self.workflow_tab_bar = QTabBar(header)
         self.workflow_tab_bar.setObjectName("WorkflowTabBar")
+        self.workflow_tab_bar.setIconSize(QSize(24, 24))
         self.workflow_tab_bar.setExpanding(True)
         self.workflow_tab_bar.setUsesScrollButtons(False)
         self.workflow_tab_bar.setElideMode(Qt.TextElideMode.ElideRight)

@@ -11,7 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
-from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
+from PySide6.QtCore import QMimeData, QPoint, QPointF, QSize, Qt, QUrl
 from PySide6.QtGui import QColor, QDropEvent, QPalette, QPixmap, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
@@ -694,6 +694,9 @@ class DesktopAppTests(unittest.TestCase):
         )
         self.assertIs(self.window.workflow_tab_bar.parentWidget(), self.window.brand_header)
         self.assertEqual(self.window.workflow_tab_bar.count(), self.window.workflow_tabs.count())
+        self.assertEqual(self.window.workflow_tab_bar.iconSize(), QSize(24, 24))
+        for index in range(self.window.workflow_tab_bar.count()):
+            self.assertFalse(self.window.workflow_tab_bar.tabIcon(index).isNull())
         header_layout = self.window.brand_header.layout()
         header_margins = header_layout.contentsMargins()
         available_header_width = (
