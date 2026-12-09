@@ -14,6 +14,7 @@ Prox Local is a PySide6 desktop application for arranging local card images into
 - After a successful PDF export, choose **Open file**, **Open folder**, or **OK**.
 - Use the main **Library**, **Upscale**, **Arrange**, and **Export** tabs to move images through the print workflow.
 - The top row keeps Prox Local branding at the left and a soft-pop navigation selector spanning about 70% of the header: the active workflow tab is a raised vibrant-pink pill, while inactive tabs sit as recessed slots. The persistent Project panel sits to the left of the workflow tabs and console, spans their full height, and stays visible across tabs. The Library, Upscale, Arrange, and Export keep their details or controls on the right; drag rounded handles to resize panels and the bottom console. Window size and panel sizing are restored on the next launch.
+- The three-card pink-and-violet logo appears in the app header and as the Windows executable icon.
 - The always-visible **Project** panel on the left holds New/Open/Save actions, project name/description/decklist URL, and the decklist editor. Paste a Limitless-format decklist there; editing it automatically syncs Arrange and fetches missing Limitless images. The **Fetch card images** button is also available for an explicit fetch. Changes in Arrange update the decklist. Non-Limitless images use rows in the form `@local <quantity> <JSON-quoted absolute image path>`, for example `@local 2 "C:\\Cards\\example.png"`. Use **Send to upscale** to queue deck images. Search Library card filenames and browse larger thumbnails in a grid; a pink checkmark, 30% transparent, identifies images with an available upscaled version. Select a card and use the preview arrows to compare its original with all available model outputs. The details pane shows image dimensions, category, upscale state/model, and file paths. Drag the divider between preview and details to resize them.
 - Right-click a Library card for **Add to decklist**, **Upscale**, **Delete**, **Open original**, and **Open upscaled** actions. Add, upscale, and delete apply to all selected cards; open actions use the card under the pointer. Right-click menus highlight the choice under the pointer.
 - Queue library images for local CPU AI upscaling with Real-ESRGAN, UltraSharp, SPAN, and Real-CUGAN models. SPAN includes a 2× anime-focused HFA2k LUDVAE model; Real-CUGAN conservative and no-denoise models support native 2× and 4×. The queue shows overall progress, per-image progress, and elapsed time.
@@ -36,7 +37,7 @@ With Just installed, `just run` installs the runtime dependencies first, then la
 
 ## Build executable
 
-The release version is stored in [VERSION](VERSION). On Windows, run `just build` to install runtime and build dependencies, then package the app with PyInstaller. The build runs `just init` first and includes the version in the release folder and executable name, such as `dist/ProxLocal-1.0.0/ProxLocal-1.0.0.exe`.
+The release version is stored in [VERSION](VERSION). On Windows, run `just build` to install runtime and build dependencies, then package the app with PyInstaller. The build runs `just init` first and includes the version in the release folder and executable name, such as `dist/ProxLocal-1.0.0/ProxLocal-1.0.0.exe`. The branded three-card logo is included in the app and embedded as the executable icon.
 
 To publish a release, push a tag matching the version with a `v` prefix (for example, `v1.0.0`). GitHub Actions checks that the tag matches `VERSION`, runs the tests, builds the Windows executable, and attaches a zip of the packaged app to the GitHub Release.
 
@@ -76,6 +77,7 @@ Or, with Just installed, run `just test`.
 - Images are scaled up or down to fill the card while preserving their aspect ratio; mismatched image proportions are center-cropped, and low-resolution images may look soft when enlarged. Configure edge-extended bleed outside the unchanged trim size, cut lines, and rounded corners.
 - Sort by name and export print-ready PDF sheets with cut lines.
 - Use the fixed dark charcoal theme with periwinkle controls and a pink PDF export action.
+- Buttons use the same soft-pop raised/inset lighting treatment while retaining their existing colors. Colored buttons use matching diagonal gradients in their pink or periwinkle palette, and buttons lift with a soft animated shadow on hover.
 
 New projects default to 0 mm margins, 0 mm card gap, 0 mm row/column offsets, 1 mm bleed, 1200 DPI, and 10 px cut lines. Export supports 72–1200 DPI; outside-only cut lines extend to the paper edges. Cut-line width is adjustable from 1–20 px.
 

@@ -1,9 +1,11 @@
 import math
 import os
+import sys
 from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt, QTimer, Signal
+from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -225,7 +227,28 @@ class UIMixin:
         layout = QHBoxLayout(header)
         layout.setContentsMargins(12, 5, 14, 5)
         layout.setSpacing(12)
-        layout.addWidget(QLabel("PX", objectName="BrandMark"))
+        asset_directory = (
+            Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
+            / "assets"
+        )
+        logo_path = asset_directory / "prox_local_logo.png"
+        logo_pixmap = QPixmap(str(logo_path))
+        if logo_pixmap.isNull():
+            raise RuntimeError("Could not load Prox Local logo: {}".format(logo_path))
+        brand_mark = QLabel(objectName="BrandMark")
+        brand_mark.setFixedSize(48, 48)
+        brand_mark.setPixmap(
+            logo_pixmap.scaled(
+                brand_mark.size(),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        )
+        layout.addWidget(brand_mark)
+        window_icon = QIcon(str(logo_path))
+        if window_icon.isNull():
+            raise RuntimeError("Could not load Prox Local window icon: {}".format(logo_path))
+        self.setWindowIcon(window_icon)
         brand = QVBoxLayout()
         brand.setSpacing(1)
         brand.addWidget(QLabel("PROX LOCAL", objectName="Brand"))

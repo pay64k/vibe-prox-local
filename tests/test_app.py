@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QFrame,
+    QGraphicsDropShadowEffect,
     QLabel,
     QMessageBox,
     QPlainTextEdit,
@@ -580,6 +581,20 @@ class DesktopAppTests(unittest.TestCase):
         self.window.workflow_tabs.setCurrentIndex(0)
         self.assertNotIn("←  Previous", preview_buttons)
         self.assertNotIn("Next  →", preview_buttons)
+        self.assertEqual(self.window.library_preview_previous.text(), "<")
+        self.assertEqual(self.window.library_preview_next.text(), ">")
+        self.assertEqual(
+            self.window.library_preview_previous.objectName(),
+            "LibraryPreviewArrowButton",
+        )
+        self.assertEqual(
+            self.window.library_preview_next.objectName(),
+            "LibraryPreviewArrowButton",
+        )
+        self.assertIn(
+            "QPushButton#LibraryPreviewArrowButton { font-weight: 800; }",
+            self.window.styleSheet(),
+        )
         self.assertNotIn("DRAG CARDS TO REORDER", labels)
         self.assertEqual(self.window.card_tree.columnCount(), 4)
         upscale_options = [
@@ -656,6 +671,11 @@ class DesktopAppTests(unittest.TestCase):
     def test_branding_and_console_stay_visible_and_collect_tab_messages(self):
         root_layout = self.window.centralWidget().layout()
         brand_mark = self.window.brand_header.findChild(QLabel, "BrandMark")
+        self.assertIsNotNone(brand_mark)
+        self.assertFalse(brand_mark.pixmap().isNull())
+        self.assertEqual(brand_mark.pixmap().size().width(), 48)
+        self.assertEqual(brand_mark.pixmap().size().height(), 48)
+        self.assertFalse(self.window.windowIcon().isNull())
         self.assertLess(
             root_layout.indexOf(self.window.brand_header),
             root_layout.indexOf(self.window.decklist_splitter),
@@ -965,6 +985,32 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("QCheckBox, QRadioButton { background: transparent; }", stylesheet)
         self.assertIn("QTabWidget, QTabBar", stylesheet)
         self.assertIn("QTabBar#WorkflowTabBar::tab:selected", stylesheet)
+        self.assertIn("QPushButton:hover", stylesheet)
+        self.assertIn("QPushButton:pressed", stylesheet)
+        self.assertIn("QPushButton#PrimaryButton:hover", stylesheet)
+        self.assertIn("QPushButton#AccentButton:hover", stylesheet)
+        self.assertIn(
+            "stop: 0 #ff9bdd, stop: 0.48 {}, stop: 1 #d84ca8".format(
+                self.window.colors["primary"]
+            ),
+            stylesheet,
+        )
+        self.assertIn(
+            "stop: 0 #b5afff, stop: 0.48 {}, stop: 1 #5e57b8".format(
+                self.window.colors["accent"]
+            ),
+            stylesheet,
+        )
+        self.assertIn("background: {};".format(self.window.colors["soft"]), stylesheet)
+        self.assertIn("background: {};".format(self.window.colors["line"]), stylesheet)
+        self.assertIn(
+            "stop: 0.48 {}".format(self.window.colors["primary_hover"]),
+            stylesheet,
+        )
+        self.assertIn(
+            "stop: 0.48 {}".format(self.window.colors["accent_hover"]),
+            stylesheet,
+        )
         self.assertIn(
             "QMenu::item:selected {{\n                color: {}; background: {};\n            }}".format(
                 self.window.colors["accent_text"],
@@ -975,10 +1021,40 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("stop: 0 #ff9bdd", stylesheet)
         self.assertIn("border-top: 1px solid #11161d;", stylesheet)
         self.assertIn("border-bottom: 1px solid #a93c82;", stylesheet)
-        self.assertIn(
-            "background: {};".format(self.window.colors["primary"]),
-            stylesheet,
+
+    def test_buttons_animate_elevation_on_hover(self):
+        button = next(
+            button
+            for button in self.window.findChildren(QPushButton)
+            if button.text() == "New project"
         )
+        shadow = button.graphicsEffect()
+        self.assertIsInstance(shadow, QGraphicsDropShadowEffect)
+        self.assertEqual(shadow.blurRadius(), 0)
+
+        before = self.window.grab().toImage()
+        button_rect = button.rect().translated(button.mapTo(self.window, QPoint(0, 0)))
+        QTest.mouseMove(button, button.rect().center())
+        QTest.qWait(100)
+        self.assertGreater(shadow.blurRadius(), 0)
+        self.assertGreater(shadow.color().alpha(), 0)
+        after = self.window.grab().toImage()
+        visible_shadow_pixels = 0
+        for y in range(
+            max(0, button_rect.top() - 24),
+            min(after.height(), button_rect.bottom() + 25),
+        ):
+            for x in range(
+                max(0, button_rect.left() - 24),
+                min(after.width(), button_rect.right() + 25),
+            ):
+                if not button_rect.contains(x, y) and before.pixel(x, y) != after.pixel(x, y):
+                    visible_shadow_pixels += 1
+        self.assertGreater(visible_shadow_pixels, 0)
+
+        QTest.mouseMove(self.window, QPoint(10, self.window.height() - 10))
+        QTest.qWait(280)
+        self.assertEqual(shadow.blurRadius(), 0)
 
     def test_card_actions_and_undo(self):
         self.window.cards = [self.make_card("first.png"), self.make_card("second.png", "blue")]

@@ -1,7 +1,52 @@
+from PySide6.QtCore import (
+    QAbstractAnimation,
+    QEvent,
+    QEasingCurve,
+    QParallelAnimationGroup,
+    QPropertyAnimation,
+    QPointF,
+    QObject,
+)
 from PySide6.QtGui import QColor, QPalette
+from PySide6.QtWidgets import QGraphicsDropShadowEffect, QPushButton
 
 
 PRIMARY_COLOR = "#ef65c2"
+
+
+class ButtonHoverAnimation(QObject):
+    def __init__(self, button):
+        super().__init__(button)
+        self.button = button
+        self.shadow = QGraphicsDropShadowEffect(button)
+        self.shadow.setBlurRadius(0)
+        self.shadow.setOffset(QPointF(0, 0))
+        self.shadow.setColor(QColor(0, 0, 0, 0))
+        button.setGraphicsEffect(self.shadow)
+
+        self.animation = QParallelAnimationGroup(self)
+        self._add_animation(b"blurRadius", 0.0, 20.0)
+        self._add_animation(b"offset", QPointF(0, 0), QPointF(3, 6))
+        self._add_animation(b"color", QColor(0, 0, 0, 0), QColor(0, 0, 0, 180))
+        button.installEventFilter(self)
+
+    def _add_animation(self, property_name, start_value, end_value):
+        animation = QPropertyAnimation(self.shadow, property_name, self.animation)
+        animation.setDuration(240)
+        animation.setStartValue(start_value)
+        animation.setEndValue(end_value)
+        animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        self.animation.addAnimation(animation)
+
+    def eventFilter(self, watched, event):
+        if watched is self.button:
+            if event.type() == QEvent.Type.Enter:
+                self.animation.setDirection(QAbstractAnimation.Direction.Forward)
+                self.animation.start()
+            elif event.type() == QEvent.Type.Leave:
+                self.animation.setDirection(QAbstractAnimation.Direction.Backward)
+                self.animation.start()
+        return False
 
 
 class ThemeMixin:
@@ -49,9 +94,7 @@ class ThemeMixin:
             QWidget#ExportTintSliders {{ background: {surface}; }}
             QFrame#LibraryDetails {{ background: transparent; border: 0; }}
             QLabel#BrandMark {{
-                color: {accent_text}; background: {accent};
-                border-radius: 9px; font-size: 12pt; font-weight: 800;
-                padding: 9px 11px;
+                background: transparent; padding: 0;
             }}
             QLabel#Brand {{ background: transparent; font-size: 13pt; font-weight: 750; }}
             QLabel#Eyebrow {{
@@ -72,20 +115,79 @@ class ThemeMixin:
                 border: 1px solid {line}; border-radius: 8px;
             }}
             QPushButton {{
-                color: {text}; background: {soft}; border: 1px solid {line};
-                border-radius: 7px; padding: 8px 12px; font-weight: 600;
+                color: {text}; background: {soft};
+                border-top: 1px solid #3b4858;
+                border-left: 1px solid #3b4858;
+                border-right: 1px solid #171e27;
+                border-bottom: 1px solid #171e27;
+                border-radius: 11px; padding: 8px 12px; font-weight: 600;
             }}
-            QPushButton:hover {{ background: {line}; }}
-            QPushButton:pressed {{ background: {accent}; color: {accent_text}; }}
+            QPushButton:hover {{
+                background: {line};
+                border-top-color: #4b596a; border-left-color: #4b596a;
+                border-right-color: #202833; border-bottom-color: #202833;
+            }}
+            QPushButton:pressed {{
+                color: {accent_text};
+                background: qlineargradient(
+                    x1: 0, y1: 0, x2: 1, y2: 1,
+                    stop: 0 #b5afff, stop: 0.48 {accent}, stop: 1 #5e57b8
+                );
+                border-top-color: #615bb6; border-left-color: #615bb6;
+                border-right-color: #b5afff; border-bottom-color: #b5afff;
+            }}
             QPushButton#PrimaryButton {{
-                color: #17111a; background: {primary}; border: 0;
+                color: #17111a;
+                background: qlineargradient(
+                    x1: 0, y1: 0, x2: 1, y2: 1,
+                    stop: 0 #ff9bdd, stop: 0.48 {primary}, stop: 1 #d84ca8
+                );
+                border-top: 1px solid #ffa7df; border-left: 1px solid #ffa7df;
+                border-right: 1px solid #ad3f86; border-bottom: 1px solid #ad3f86;
                 padding: 9px 14px; font-weight: 750;
             }}
-            QPushButton#PrimaryButton:hover {{ background: {primary_hover}; }}
-            QPushButton#AccentButton {{
-                color: {accent_text}; background: {accent}; border: 0;
+            QPushButton#PrimaryButton:hover {{
+                background: qlineargradient(
+                    x1: 0, y1: 0, x2: 1, y2: 1,
+                    stop: 0 #ffc1e9, stop: 0.48 {primary_hover}, stop: 1 #e55caf
+                );
+                border-top-color: #ffd0ed; border-left-color: #ffd0ed;
+                border-right-color: #c14a95; border-bottom-color: #c14a95;
             }}
-            QPushButton#AccentButton:hover {{ background: {accent_hover}; }}
+            QPushButton#PrimaryButton:pressed {{
+                background: qlineargradient(
+                    x1: 0, y1: 0, x2: 1, y2: 1,
+                    stop: 0 #ff9bdd, stop: 0.48 {primary}, stop: 1 #d84ca8
+                );
+                border-top-color: #ad3f86; border-left-color: #ad3f86;
+                border-right-color: #ffa7df; border-bottom-color: #ffa7df;
+            }}
+            QPushButton#AccentButton {{
+                color: {accent_text};
+                background: qlineargradient(
+                    x1: 0, y1: 0, x2: 1, y2: 1,
+                    stop: 0 #b5afff, stop: 0.48 {accent}, stop: 1 #5e57b8
+                );
+                border-top: 1px solid #b5afff; border-left: 1px solid #b5afff;
+                border-right: 1px solid #5e57b8; border-bottom: 1px solid #5e57b8;
+            }}
+            QPushButton#AccentButton:hover {{
+                background: qlineargradient(
+                    x1: 0, y1: 0, x2: 1, y2: 1,
+                    stop: 0 #d3ceff, stop: 0.48 {accent_hover}, stop: 1 #7169ce
+                );
+                border-top-color: #d3ceff; border-left-color: #d3ceff;
+                border-right-color: #7169ce; border-bottom-color: #7169ce;
+            }}
+            QPushButton#AccentButton:pressed {{
+                background: qlineargradient(
+                    x1: 0, y1: 0, x2: 1, y2: 1,
+                    stop: 0 #b5afff, stop: 0.48 {accent}, stop: 1 #5e57b8
+                );
+                border-top-color: #5e57b8; border-left-color: #5e57b8;
+                border-right-color: #c5c1ff; border-bottom-color: #c5c1ff;
+            }}
+            QPushButton#LibraryPreviewArrowButton {{ font-weight: 800; }}
             QTabWidget::pane {{
                 border: 0; border-radius: 8px; top: 0;
                 background: {panel};
@@ -235,6 +337,9 @@ class ThemeMixin:
             }}
             """.format(**colors)
         )
+        self._button_hover_animations = [
+            ButtonHoverAnimation(button) for button in self.findChildren(QPushButton)
+        ]
         palette = self.palette()
         palette.setColor(QPalette.ColorRole.Window, QColor(colors["background"]))
         palette.setColor(QPalette.ColorRole.Base, QColor(colors["panel"]))
