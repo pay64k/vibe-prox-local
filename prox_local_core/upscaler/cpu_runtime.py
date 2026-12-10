@@ -123,18 +123,7 @@ def _subprocess_creation_flags() -> int:
 def runtime_directory() -> Path:
     local_app_data = os.environ.get("LOCALAPPDATA")
     root = Path(local_app_data) if local_app_data else Path.home() / "AppData" / "Local"
-    current = root / "ProxLocal" / "ai" / f"torch-cpu-{TORCH_VERSION}"
-    legacy = root / "CardSharp" / "ai" / f"torch-cpu-{TORCH_VERSION}"
-    if _esrgan_environment_present(legacy):
-        return legacy
-    return current
-
-
-def _esrgan_environment_present(root: Path) -> bool:
-    return (
-        (root / "runtime.ready").is_file()
-        and runtime_python(root).is_file()
-    )
+    return root / "ProxLocal" / "ai" / f"torch-cpu-{TORCH_VERSION}"
 
 
 def _spandrel_environment_present(root: Path) -> bool:

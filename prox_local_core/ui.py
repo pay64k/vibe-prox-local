@@ -339,13 +339,13 @@ class UIMixin:
         self.header_project_name.setObjectName("HeaderProjectName")
         self.header_project_name.setFixedWidth(140)
         header.header_project_name = self.header_project_name
-        utilities_layout.addWidget(self.header_project_name)
         self.header_dirty_indicator = QLabel(
             "Unsaved changes", objectName="ProjectDirtyIndicator"
         )
         self.header_dirty_indicator.setFixedWidth(120)
         self.header_dirty_indicator.setToolTip("This project has unsaved changes.")
         utilities_layout.addWidget(self.header_dirty_indicator)
+        utilities_layout.addWidget(self.header_project_name)
 
         header_buttons = (
             ("undo", "Undo", self.undo, "Ctrl+Z"),
@@ -483,6 +483,7 @@ class UIMixin:
             self.upscale_engine.blockSignals(False)
             return
         self.default_upscale_engine = engine
+        self.upscale_engine_name.setText(engine.display_name)
         self._update_upscale_engine_hint(index)
         defaults = [
             (card, self.default_upscaled_path_for(card.path))

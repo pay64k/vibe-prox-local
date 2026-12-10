@@ -99,6 +99,12 @@ class UpscalerWorkflowMixin:
         controls_layout = QVBoxLayout(controls_panel)
         controls_layout.setContentsMargins(14, 14, 14, 14)
         controls_layout.setSpacing(10)
+        self.upscale_engine_name = QLabel(
+            self.default_upscale_engine.display_name,
+            objectName="SectionTitle",
+        )
+        self.upscale_engine_name.setWordWrap(True)
+        controls_layout.addWidget(self.upscale_engine_name)
         controls_layout.addWidget(QLabel("QUEUE PROGRESS", objectName="Eyebrow"))
         self.upscale_overall_progress = QProgressBar()
         self.upscale_overall_progress.setRange(0, 100)
@@ -188,7 +194,8 @@ class UpscalerWorkflowMixin:
             seconds = state.get("elapsed")
         if seconds is None:
             return "—"
-        return "{:.1f} s".format(seconds)
+        total_seconds = int(seconds)
+        return "{}m{:02d}s".format(total_seconds // 60, total_seconds % 60)
 
     def _upscale_worker_is_running(self):
         return bool(self._upscale_worker and self._upscale_worker.is_alive())
@@ -220,11 +227,21 @@ class UpscalerWorkflowMixin:
             or engine in REAL_CUGAN_MODELS
             or engine in SPANDREL_MODELS
         ) and not is_runtime_installed():
-            QMessageBox.warning(
-                self,
+            dialog = QMessageBox(
+                QMessageBox.Icon.Warning,
                 "CPU AI is not installed",
-                "Install the local CPU AI runtime before choosing an AI engine.",
+                "Install the local CPU AI runtime in Settings before choosing an AI engine.",
+                QMessageBox.StandardButton.Close,
+                self,
             )
+            open_settings_button = dialog.addButton(
+                "Open settings",
+                QMessageBox.ButtonRole.AcceptRole,
+            )
+            dialog.setDefaultButton(open_settings_button)
+            dialog.exec()
+            if dialog.clickedButton() is open_settings_button:
+                self.show_settings()
             return
 
         self._upscale_cancel.clear()

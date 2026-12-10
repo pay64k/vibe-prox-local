@@ -11,7 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
-from PySide6.QtCore import QMimeData, QPoint, QPointF, QSize, Qt, QUrl
+from PySide6.QtCore import QMimeData, QPoint, QPointF, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDropEvent, QPalette, QPixmap, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
@@ -135,6 +135,11 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(len(self.window.cards), 2)
 
     def test_header_project_actions_track_dirty_state_and_history(self):
+        header_utilities_layout = self.window.header_dirty_indicator.parentWidget().layout()
+        self.assertLess(
+            header_utilities_layout.indexOf(self.window.header_dirty_indicator),
+            header_utilities_layout.indexOf(self.window.header_project_name),
+        )
         self.assertEqual(
             self.window.header_project_name.toolTip(), "Untitled project"
         )
@@ -174,6 +179,10 @@ class DesktopAppTests(unittest.TestCase):
         self.assertTrue(self.window.header_dirty_indicator.isVisible())
 
     def test_settings_dialog_persists_engine_and_library_folder(self):
+        self.assertEqual(
+            self.window.upscale_engine_name.text(),
+            self.window.default_upscale_engine.display_name,
+        )
         QTest.mouseClick(self.window.settings_button, Qt.MouseButton.LeftButton)
         self.assertTrue(self.window.settings_dialog.isVisible())
 
@@ -182,6 +191,10 @@ class DesktopAppTests(unittest.TestCase):
         )
         self.window.upscale_engine.setCurrentIndex(engine_index)
         self.assertEqual(self.window.default_upscale_engine, Engine.AI_ULTRASHARP)
+        self.assertEqual(
+            self.window.upscale_engine_name.text(),
+            Engine.AI_ULTRASHARP.display_name,
+        )
         self.assertEqual(
             load_default_upscale_engine(),
             Engine.AI_ULTRASHARP,
@@ -1647,6 +1660,18 @@ class DesktopAppTests(unittest.TestCase):
             3,
         )
 
+    def test_library_count_uses_card_label(self):
+        self.assertEqual(self.window.library_count.text(), "0 cards")
+        first = self.make_card("first-count.png")
+        self.window.card_library.add_manual_images([Path(first.path)])
+        self.window._refresh_library_grid()
+        self.assertEqual(self.window.library_count.text(), "1 card")
+
+        second = self.make_card("second-count.png", color="blue")
+        self.window.card_library.add_manual_images([Path(second.path)])
+        self.window._refresh_library_grid()
+        self.assertEqual(self.window.library_count.text(), "2 cards")
+
     def test_library_thumbnail_marks_only_available_upscaled_images(self):
         source = self.make_card("badge-card.png")
         original = self.window.card_library.add_manual_images([Path(source.path)])[0]
@@ -1838,6 +1863,37 @@ class DesktopAppTests(unittest.TestCase):
             self.window.library_decklist_editor.toPlainText(),
             "@local 1 {}".format(json.dumps(os.path.abspath(original))),
         )
+
+    def test_missing_cpu_ai_dialog_opens_settings(self):
+        image = self.make_card("needs-ai.png")
+        self.window.queue_upscale_paths([image.path])
+        self.window.default_upscale_engine = Engine.AI_GENERAL
+
+        def click_open_settings():
+            dialog = self.qt_app.activeModalWidget()
+            self.assertIsInstance(dialog, QMessageBox)
+            self.assertIn("in Settings", dialog.text())
+            open_settings_button = next(
+                button
+                for button in dialog.buttons()
+                if button.text() == "Open settings"
+            )
+            open_settings_button.click()
+
+        QTimer.singleShot(0, click_open_settings)
+        with patch(
+            "prox_local_core.upscaler_workflow.is_runtime_installed",
+            return_value=False,
+        ), patch.object(self.window, "show_settings") as show_settings:
+            self.window.start_upscale_queue()
+
+        show_settings.assert_called_once_with()
+
+    def test_upscale_elapsed_time_uses_minutes_and_seconds(self):
+        self.assertEqual(self.window._elapsed_for_state({"elapsed": 0}), "0m00s")
+        self.assertEqual(self.window._elapsed_for_state({"elapsed": 59.9}), "0m59s")
+        self.assertEqual(self.window._elapsed_for_state({"elapsed": 60}), "1m00s")
+        self.assertEqual(self.window._elapsed_for_state({"elapsed": 125}), "2m05s")
 
     def test_decklist_syncs_arrange_and_can_send_images_to_upscale(self):
         source = self.make_card("limitless-card.png")

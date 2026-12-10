@@ -242,7 +242,7 @@ class LibraryWorkflowMixin:
         header.setContentsMargins(0, 14, 0, 0)
         title = QLabel("Card library", objectName="SectionTitle")
         header.addWidget(title)
-        self.library_count = QLabel("0 images", objectName="Eyebrow")
+        self.library_count = QLabel("0 cards", objectName="Eyebrow")
         header.addWidget(self.library_count)
         header.addStretch(1)
         layout.addLayout(header)
@@ -432,7 +432,7 @@ class LibraryWorkflowMixin:
             if select_path and os.path.normcase(str(path)) == os.path.normcase(str(select_path)):
                 selected_row = row
         self.library_count.setText(
-            "{} image{}".format(len(paths), "" if len(paths) == 1 else "s")
+            "{} card{}".format(len(paths), "" if len(paths) == 1 else "s")
         )
         if selected_row is not None:
             self.library_grid.setCurrentRow(selected_row)
