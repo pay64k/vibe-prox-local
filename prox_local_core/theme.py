@@ -87,15 +87,6 @@ class ThemeMixin:
                 border-top-color: #4b596a; border-left-color: #4b596a;
                 border-right-color: #202833; border-bottom-color: #202833;
             }}
-            QPushButton:pressed {{
-                color: {accent_text};
-                background: qlineargradient(
-                    x1: 0, y1: 0, x2: 1, y2: 1,
-                    stop: 0 #b5afff, stop: 0.48 {accent}, stop: 1 #5e57b8
-                );
-                border-top-color: #615bb6; border-left-color: #615bb6;
-                border-right-color: #b5afff; border-bottom-color: #b5afff;
-            }}
             QPushButton#PrimaryButton {{
                 color: #17111a;
                 background: qlineargradient(
@@ -114,14 +105,6 @@ class ThemeMixin:
                 border-top-color: #ffd0ed; border-left-color: #ffd0ed;
                 border-right-color: #c14a95; border-bottom-color: #c14a95;
             }}
-            QPushButton#PrimaryButton:pressed {{
-                background: qlineargradient(
-                    x1: 0, y1: 0, x2: 1, y2: 1,
-                    stop: 0 #ff9bdd, stop: 0.48 {primary}, stop: 1 #d84ca8
-                );
-                border-top-color: #ad3f86; border-left-color: #ad3f86;
-                border-right-color: #ffa7df; border-bottom-color: #ffa7df;
-            }}
             QPushButton#AccentButton {{
                 color: {accent_text};
                 background: qlineargradient(
@@ -138,14 +121,6 @@ class ThemeMixin:
                 );
                 border-top-color: #d3ceff; border-left-color: #d3ceff;
                 border-right-color: #7169ce; border-bottom-color: #7169ce;
-            }}
-            QPushButton#AccentButton:pressed {{
-                background: qlineargradient(
-                    x1: 0, y1: 0, x2: 1, y2: 1,
-                    stop: 0 #b5afff, stop: 0.48 {accent}, stop: 1 #5e57b8
-                );
-                border-top-color: #5e57b8; border-left-color: #5e57b8;
-                border-right-color: #c5c1ff; border-bottom-color: #c5c1ff;
             }}
             QPushButton#LibraryPreviewArrowButton {{ font-weight: 800; }}
             QTabWidget::pane {{

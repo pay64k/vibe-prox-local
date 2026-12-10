@@ -1138,7 +1138,9 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("QTabWidget, QTabBar", stylesheet)
         self.assertIn("QTabBar#WorkflowTabBar::tab:selected", stylesheet)
         self.assertIn("QPushButton:hover", stylesheet)
-        self.assertIn("QPushButton:pressed", stylesheet)
+        self.assertNotIn("QPushButton:pressed", stylesheet)
+        self.assertNotIn("QPushButton#PrimaryButton:pressed", stylesheet)
+        self.assertNotIn("QPushButton#AccentButton:pressed", stylesheet)
         self.assertIn("QPushButton#PrimaryButton:hover", stylesheet)
         self.assertIn("QPushButton#AccentButton:hover", stylesheet)
         self.assertIn(
