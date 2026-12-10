@@ -1403,6 +1403,66 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIs(self.window.cards[0], second)
         self.assertIs(self.window.cards[1], first)
 
+    def test_preview_drag_shows_source_and_drop_target_feedback(self):
+        first = self.make_card("drag-source.png")
+        second = self.make_card("drag-target.png", "blue")
+        self.window.cards = [first, second]
+        self.window.refresh_cards()
+        self.qt_app.processEvents()
+        page_x, page_y, width, height, layout, _ = self.window._preview_geometry
+        scale_x = width / layout["page_width"]
+        scale_y = height / layout["page_height"]
+        source = QPoint(
+            page_x
+            + round(
+                (
+                    layout["column_positions"][0]
+                    + layout["bleed"]
+                    + self.window.settings["card_width"] / 2
+                )
+                * scale_x
+            ),
+            page_y
+            + round(
+                (
+                    layout["row_positions"][0]
+                    + layout["bleed"]
+                    + self.window.settings["card_height"] / 2
+                )
+                * scale_y
+            ),
+        )
+        target = QPoint(
+            page_x
+            + round(
+                (
+                    layout["column_positions"][1]
+                    + layout["bleed"]
+                    + self.window.settings["card_width"] / 2
+                )
+                * scale_x
+            ),
+            source.y(),
+        )
+
+        QTest.mousePress(
+            self.window.canvas,
+            Qt.MouseButton.LeftButton,
+            pos=source,
+        )
+        QTest.mouseMove(self.window.canvas, target)
+        self.qt_app.processEvents()
+        self.assertEqual(self.window.canvas._drag_start_index, 0)
+        self.assertEqual(self.window.canvas._drag_target_index, 1)
+
+        QTest.mouseRelease(
+            self.window.canvas,
+            Qt.MouseButton.LeftButton,
+            pos=target,
+        )
+        self.assertIs(self.window.cards[0], second)
+        self.assertIsNone(self.window.canvas._drag_start_index)
+
     def test_preview_click_selects_card_in_library(self):
         self.window.cards = [self.make_card("first.png"), self.make_card("second.png", "blue")]
         self.window.refresh_cards()
