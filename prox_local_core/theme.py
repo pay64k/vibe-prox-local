@@ -171,23 +171,24 @@ class ThemeMixin:
                 );
             }}
             QTabBar#WorkflowTabBar::tab:selected {{
-                color: #17111a;
+                color: {accent_text};
                 background: qlineargradient(
                     x1: 0, y1: 0, x2: 1, y2: 1,
-                    stop: 0 #ff9bdd, stop: 0.48 {primary}, stop: 1 #d84ca8
+                    stop: 0 #b5afff, stop: 0.48 {accent}, stop: 1 #5e57b8
                 );
-                border-top: 1px solid #ffc0e8;
-                border-left: 1px solid #ffc0e8;
-                border-right: 1px solid #a93c82;
-                border-bottom: 1px solid #a93c82;
+                border-top: 1px solid #b5afff;
+                border-left: 1px solid #b5afff;
+                border-right: 1px solid #5e57b8;
+                border-bottom: 1px solid #5e57b8;
                 font-weight: 700; margin: 1px 4px 4px 0;
             }}
             QTabBar#WorkflowTabBar::tab:selected:hover {{
                 background: qlineargradient(
                     x1: 0, y1: 0, x2: 1, y2: 1,
-                    stop: 0 #ffc1e9, stop: 0.48 {primary_hover}, stop: 1 #e55caf
+                    stop: 0 #d3ceff, stop: 0.48 {accent_hover}, stop: 1 #7169ce
                 );
-                border-top-color: #ffe0f4; border-left-color: #ffe0f4;
+                border-top-color: #d3ceff; border-left-color: #d3ceff;
+                border-right-color: #7169ce; border-bottom-color: #7169ce;
             }}
             QLineEdit, QTextEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
                 color: {text}; background: {panel}; border: 1px solid {line};

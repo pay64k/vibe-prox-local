@@ -145,6 +145,7 @@ class DesktopAppTests(unittest.TestCase):
         for button in self.window.header_action_buttons.values():
             self.assertFalse(button.icon().isNull())
         self.assertFalse(self.window.settings_button.icon().isNull())
+        self.assertEqual(self.window.header_save_button.objectName(), "AccentButton")
 
         self.window.project_name.setText("Header deck")
         self.assertEqual(self.window.header_project_name.toolTip(), "Header deck")
@@ -1174,7 +1175,24 @@ class DesktopAppTests(unittest.TestCase):
         )
         self.assertIn("stop: 0 #ff9bdd", stylesheet)
         self.assertIn("border-top: 1px solid #11161d;", stylesheet)
-        self.assertIn("border-bottom: 1px solid #a93c82;", stylesheet)
+        self.assertIn("border-bottom: 1px solid #5e57b8;", stylesheet)
+        selected_tab_start = stylesheet.index(
+            "QTabBar#WorkflowTabBar::tab:selected {"
+        )
+        selected_tab_end = stylesheet.index(
+            "QTabBar#WorkflowTabBar::tab:selected:hover {"
+        )
+        selected_tab_style = stylesheet[selected_tab_start:selected_tab_end]
+        self.assertIn(
+            "color: {};".format(self.window.colors["accent_text"]),
+            selected_tab_style,
+        )
+        self.assertIn(
+            "stop: 0 #b5afff, stop: 0.48 {}, stop: 1 #5e57b8".format(
+                self.window.colors["accent"]
+            ),
+            selected_tab_style,
+        )
 
     def test_buttons_do_not_use_animated_graphic_effects(self):
         for button in self.window.findChildren(QPushButton):

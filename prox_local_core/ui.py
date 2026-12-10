@@ -362,7 +362,7 @@ class UIMixin:
                 )
             button = QPushButton(utilities)
             button.setObjectName(
-                "PrimaryButton" if icon_name == "save" else "HeaderActionButton"
+                "AccentButton" if icon_name == "save" else "HeaderActionButton"
             )
             button.setIcon(icon)
             button.setIconSize(QSize(20, 20))
