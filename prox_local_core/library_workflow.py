@@ -255,10 +255,7 @@ class LibraryWorkflowMixin:
         self.library_search.setFixedWidth(266)
         self.library_search.textChanged.connect(self._filter_library_grid)
         actions.addWidget(self.library_search)
-        for text, callback in (
-            ("Import local images", self.import_library_images),
-            ("Choose library folder", self.choose_library_folder),
-        ):
+        for text, callback in (("Import local images", self.import_library_images),):
             button = QPushButton(text)
             button.setStyleSheet("padding: 8px 8px; font-size: 8.5pt;")
             button.setSizePolicy(
@@ -266,8 +263,6 @@ class LibraryWorkflowMixin:
             )
             button.setFixedWidth(button.sizeHint().width())
             button.clicked.connect(callback)
-            if text == "Choose library folder":
-                self.library_choose_folder_button = button
             actions.addWidget(button)
         actions.addStretch(1)
         layout.addLayout(actions)
@@ -709,6 +704,8 @@ class LibraryWorkflowMixin:
         )
 
     def choose_library_folder(self):
+        if self._library_import_active:
+            return
         folder = QFileDialog.getExistingDirectory(
             self,
             "Choose card library folder",
@@ -724,6 +721,7 @@ class LibraryWorkflowMixin:
             QMessageBox.critical(self, "Cannot use library folder", str(error))
             return
         self.card_library = library
+        self.library_root_label.setText(str(library.root))
         self._library_quantity_by_path.clear()
         self._latest_deck_paths.clear()
         self.send_deck_upscale_button.setEnabled(False)
@@ -833,8 +831,10 @@ class LibraryWorkflowMixin:
             normalized = os.path.normcase(os.path.abspath(path))
             if normalized in existing:
                 continue
-            output = self.card_library.existing_upscaled_path_for(path)
-            upscaled_path = str(output) if output is not None else None
+            upscaled_path = self.default_upscaled_path_for(path)
+            if upscaled_path is None:
+                output = self.card_library.existing_upscaled_path_for(path)
+                upscaled_path = str(output) if output is not None else None
             quantity = self._library_quantity_by_path.get(normalized, 1)
             additions.append(Card(str(path), quantity, upscaled_path))
 
@@ -1054,6 +1054,8 @@ class LibraryWorkflowMixin:
                 current.upscaled_path if current is not None else None
             )
             if upscaled_path is None:
+                upscaled_path = self.default_upscaled_path_for(path)
+            if upscaled_path is None:
                 try:
                     output = self.card_library.existing_upscaled_path_for(path)
                 except ValueError:
@@ -1123,7 +1125,7 @@ class LibraryWorkflowMixin:
         self.library_decklist_editor.setEnabled(False)
         self.limitless_fetch_button.setEnabled(False)
         self.limitless_cancel_button.setEnabled(True)
-        self.library_choose_folder_button.setEnabled(False)
+        self.settings_library_choose_button.setEnabled(False)
         self.limitless_progress.setVisible(True)
         self.limitless_progress.setMaximum(len(entries))
         self.limitless_progress.setValue(0)
@@ -1199,7 +1201,7 @@ class LibraryWorkflowMixin:
         self._library_import_active = False
         self.limitless_fetch_button.setEnabled(True)
         self.limitless_cancel_button.setEnabled(False)
-        self.library_choose_folder_button.setEnabled(True)
+        self.settings_library_choose_button.setEnabled(True)
         self.library_decklist_editor.setEnabled(True)
         self.limitless_progress.setVisible(False)
         saved = [(path, quantity) for path, quantity, _deck_card in resolved]

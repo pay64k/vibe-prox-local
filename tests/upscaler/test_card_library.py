@@ -7,8 +7,15 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from prox_local_core.upscaler.card_library import CardLibrary, load_library_root, save_library_root
+from prox_local_core.upscaler.card_library import (
+    CardLibrary,
+    load_default_upscale_engine,
+    load_library_root,
+    save_default_upscale_engine,
+    save_library_root,
+)
 from prox_local_core.upscaler.decklist import DeckCard
+from prox_local_core.upscaler.image_engine import Engine
 
 
 def png_bytes() -> bytes:
@@ -179,9 +186,18 @@ class CardLibraryTests(unittest.TestCase):
             root = Path(directory) / "Cards"
 
             self.assertIsNone(load_library_root(config))
+            self.assertEqual(load_default_upscale_engine(config), Engine.AI_GENERAL)
             save_library_root(root, config)
+            save_default_upscale_engine(Engine.AI_ULTRASHARP, config)
 
             self.assertEqual(load_library_root(config), root)
+            self.assertEqual(
+                load_default_upscale_engine(config), Engine.AI_ULTRASHARP
+            )
+            save_library_root(root / "Updated", config)
+            self.assertEqual(
+                load_default_upscale_engine(config), Engine.AI_ULTRASHARP
+            )
 
 
 if __name__ == "__main__":

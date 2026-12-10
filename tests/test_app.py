@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 import prox_local
 from prox_local import Card, ProxLocalApp
+from prox_local_core.upscaler.card_library import load_default_upscale_engine
 from prox_local_core.upscaler.image_engine import (
     Engine,
     UPSCALE_ENGINE_METADATA_KEY,
@@ -144,6 +145,7 @@ class DesktopAppTests(unittest.TestCase):
         self.assertFalse(self.window.redo_button.isEnabled())
         for button in self.window.header_action_buttons.values():
             self.assertFalse(button.icon().isNull())
+        self.assertFalse(self.window.settings_button.icon().isNull())
 
         self.window.project_name.setText("Header deck")
         self.assertEqual(self.window.header_project_name.toolTip(), "Header deck")
@@ -170,6 +172,58 @@ class DesktopAppTests(unittest.TestCase):
         self.assertTrue(self.window.undo_button.isEnabled())
         self.assertFalse(self.window.redo_button.isEnabled())
         self.assertTrue(self.window.header_dirty_indicator.isVisible())
+
+    def test_settings_dialog_persists_engine_and_library_folder(self):
+        QTest.mouseClick(self.window.settings_button, Qt.MouseButton.LeftButton)
+        self.assertTrue(self.window.settings_dialog.isVisible())
+
+        engine_index = self.window.upscale_engine.findData(
+            Engine.AI_ULTRASHARP.value
+        )
+        self.window.upscale_engine.setCurrentIndex(engine_index)
+        self.assertEqual(self.window.default_upscale_engine, Engine.AI_ULTRASHARP)
+        self.assertEqual(
+            load_default_upscale_engine(),
+            Engine.AI_ULTRASHARP,
+        )
+
+        new_root = Path(self.temp_dir.name) / "Chosen Library"
+        with patch(
+            "prox_local_core.library_workflow.QFileDialog.getExistingDirectory",
+            return_value=str(new_root),
+        ):
+            QTest.mouseClick(
+                self.window.settings_library_choose_button,
+                Qt.MouseButton.LeftButton,
+            )
+        self.assertEqual(self.window.card_library.root, new_root.resolve())
+        self.assertEqual(self.window.library_root_label.text(), str(new_root.resolve()))
+        self.assertFalse(hasattr(self.window, "library_choose_folder_button"))
+
+        restarted = ProxLocalApp()
+        self.assertEqual(restarted.default_upscale_engine, Engine.AI_ULTRASHARP)
+        self.assertEqual(restarted.card_library.root, new_root.resolve())
+        restarted.close()
+
+    def test_default_engine_selects_its_output_for_new_arranger_cards(self):
+        source = self.make_card("default-engine.png")
+        original = self.window.card_library.add_manual_images([Path(source.path)])[0]
+        engine = Engine.CUGAN_CONSERVATIVE_2X
+        output = self.window.card_library.output_path_for(
+            original, 2, "real-cugan-conservative"
+        )
+        metadata = PngInfo()
+        metadata.add_text(UPSCALE_ENGINE_METADATA_KEY, engine.value)
+        Image.new("RGB", (48, 64), "blue").save(output, pnginfo=metadata)
+
+        self.window.upscale_engine.setCurrentIndex(
+            self.window.upscale_engine.findData(engine.value)
+        )
+        self.window._add_paths_to_decklist([original])
+
+        self.assertEqual(self.window.cards[0].upscaled_path, str(output))
+        selector = self.window.card_tree.cellWidget(0, 3)
+        self.assertEqual(selector.currentData(), str(output))
 
     def test_project_decklist_overrides_saved_arrangement_on_open(self):
         stored_card = self.make_card("stored-arrangement.png")
@@ -457,7 +511,9 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("Print preview", labels)
         self.assertIn("Card library", labels)
         self.assertIn("Project", labels)
-        self.assertIn("CPU AI RUNTIME", labels)
+        self.assertNotIn("CPU AI RUNTIME", labels)
+        self.assertIn("DEFAULT UPSCALE ENGINE", labels)
+        self.assertIn("LOCAL AI UPSCALING", labels)
         self.assertIn("Install CPU AI (~345 MB)", labels)
         self.assertIn("Decklist", labels)
         self.assertNotIn("PROJECT ACTIONS", labels)
@@ -647,6 +703,7 @@ class DesktopAppTests(unittest.TestCase):
             ],
             [engine.value for engine in Engine],
         )
+        self.assertIs(self.window.settings_dialog.parentWidget(), self.window)
         self.assertEqual(
             [self.window.card_tree.horizontalHeaderItem(index).text() for index in range(4)],
             ["Image", "Qty", "Pixels", "Upscaled"],
@@ -937,14 +994,18 @@ class DesktopAppTests(unittest.TestCase):
                 (0, 0, 0, 0),
             )
         for control in (
-            self.window.upscale_engine,
-            self.window.install_ai_button,
             self.window.upscale_overall_progress,
             self.window.upscale_clear_button,
             self.window.upscale_cancel_button,
             self.window.upscale_start_button,
         ):
             self.assertIs(control.parentWidget(), upscaler_panel)
+        self.assertTrue(
+            self.window.settings_dialog.isAncestorOf(self.window.upscale_engine)
+        )
+        self.assertTrue(
+            self.window.settings_dialog.isAncestorOf(self.window.install_ai_button)
+        )
         self.assertEqual(
             self.window.arranger_splitter.widget(0).objectName(), "PreviewPanel"
         )

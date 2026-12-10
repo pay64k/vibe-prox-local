@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPlainTextEdit,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QTabBar,
@@ -38,6 +39,8 @@ from PySide6.QtWidgets import (
 from .config import APP_VERSION, CARD_PRESETS, PAPER_SIZES, layout_for
 from .preview import PreviewCanvas
 from .splitters import RoundedSplitter
+from .upscaler.card_library import save_default_upscale_engine
+from .upscaler.image_engine import Engine
 
 
 class StatusLabel(QLabel):
@@ -237,6 +240,7 @@ class UIMixin:
         self.decklist_splitter.setStretchFactor(1, 1)
         self.decklist_splitter.setSizes([300, 1030])
         root_layout.addWidget(self.decklist_splitter, 1)
+        self._build_settings_dialog()
 
     def _preview_splitter_moved(self, source, target):
         if self._syncing_preview_splitters:
@@ -371,8 +375,126 @@ class UIMixin:
         self.undo_button = self.header_action_buttons["undo"]
         self.redo_button = self.header_action_buttons["redo"]
         self.header_save_button = self.header_action_buttons["save"]
+        settings_icon_path = asset_directory / "settings.svg"
+        settings_icon = QIcon(str(settings_icon_path))
+        if settings_icon.isNull():
+            raise RuntimeError(
+                "Could not load settings icon: {}".format(settings_icon_path)
+            )
+        self.settings_button = QPushButton(utilities)
+        self.settings_button.setObjectName("HeaderActionButton")
+        self.settings_button.setIcon(settings_icon)
+        self.settings_button.setIconSize(QSize(20, 20))
+        self.settings_button.setFixedSize(38, 38)
+        self.settings_button.setToolTip("Settings")
+        self.settings_button.setAccessibleName("Settings")
+        self.settings_button.clicked.connect(self.show_settings)
+        utilities_layout.addWidget(self.settings_button)
         layout.addWidget(utilities)
         parent_layout.addWidget(header)
+
+    def _build_settings_dialog(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Settings")
+        dialog.setObjectName("SettingsDialog")
+        dialog.setMinimumWidth(440)
+        dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(12)
+        layout.addWidget(QLabel("Settings", objectName="SectionTitle"))
+
+        engine_group = QFrame(objectName="Sidebar")
+        engine_layout = QVBoxLayout(engine_group)
+        engine_layout.setContentsMargins(14, 14, 14, 14)
+        engine_layout.setSpacing(9)
+        engine_layout.addWidget(QLabel("DEFAULT UPSCALE ENGINE", objectName="Eyebrow"))
+        self.upscale_engine = QComboBox()
+        for engine in Engine:
+            self.upscale_engine.addItem(engine.display_name, engine.value)
+        index = self.upscale_engine.findData(self.default_upscale_engine.value)
+        self.upscale_engine.setCurrentIndex(max(0, index))
+        self.upscale_engine.currentIndexChanged.connect(
+            self._default_upscale_engine_changed
+        )
+        engine_layout.addWidget(self.upscale_engine)
+        self.upscale_engine_hint = QLabel()
+        self.upscale_engine_hint.setWordWrap(True)
+        engine_layout.addWidget(self.upscale_engine_hint)
+        layout.addWidget(engine_group)
+        self._update_upscale_engine_hint(self.upscale_engine.currentIndex())
+
+        library_group = QFrame(objectName="Sidebar")
+        library_layout = QVBoxLayout(library_group)
+        library_layout.setContentsMargins(14, 14, 14, 14)
+        library_layout.setSpacing(9)
+        library_layout.addWidget(QLabel("CARD LIBRARY", objectName="Eyebrow"))
+        self.library_root_label = QLabel(str(self.card_library.root))
+        self.library_root_label.setWordWrap(True)
+        self.library_root_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        library_layout.addWidget(self.library_root_label)
+        self.settings_library_choose_button = QPushButton("Choose library folder")
+        self.settings_library_choose_button.clicked.connect(self.choose_library_folder)
+        library_layout.addWidget(self.settings_library_choose_button)
+        layout.addWidget(library_group)
+
+        ai_group = QFrame(objectName="Sidebar")
+        ai_layout = QVBoxLayout(ai_group)
+        ai_layout.setContentsMargins(14, 14, 14, 14)
+        ai_layout.setSpacing(9)
+        ai_layout.addWidget(QLabel("LOCAL AI UPSCALING", objectName="Eyebrow"))
+        self.install_ai_button = QPushButton("Install CPU AI (~345 MB)")
+        self.install_ai_button.clicked.connect(self.install_upscale_ai)
+        ai_layout.addWidget(self.install_ai_button)
+        self.settings_ai_progress = QProgressBar()
+        self.settings_ai_progress.setRange(0, 100)
+        self.settings_ai_progress.setValue(0)
+        ai_layout.addWidget(self.settings_ai_progress)
+        self.settings_ai_status = QLabel()
+        self.settings_ai_status.setWordWrap(True)
+        ai_layout.addWidget(self.settings_ai_status)
+        layout.addWidget(ai_group)
+
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(dialog.accept)
+        layout.addWidget(close_button, 0, Qt.AlignmentFlag.AlignRight)
+        self.settings_dialog = dialog
+        self._update_ai_install_status()
+
+    def show_settings(self):
+        self.library_root_label.setText(str(self.card_library.root))
+        self.settings_dialog.show()
+        self.settings_dialog.raise_()
+        self.settings_dialog.activateWindow()
+
+    def _default_upscale_engine_changed(self, index):
+        try:
+            engine = Engine(self.upscale_engine.itemData(index))
+            save_default_upscale_engine(engine)
+        except (OSError, ValueError, TypeError) as error:
+            QMessageBox.critical(self, "Could not save settings", str(error))
+            previous_index = self.upscale_engine.findData(
+                self.default_upscale_engine.value
+            )
+            self.upscale_engine.blockSignals(True)
+            self.upscale_engine.setCurrentIndex(previous_index)
+            self.upscale_engine.blockSignals(False)
+            return
+        self.default_upscale_engine = engine
+        self._update_upscale_engine_hint(index)
+        defaults = [
+            (card, self.default_upscaled_path_for(card.path))
+            for card in self.cards
+            if card.upscaled_path is None
+        ]
+        defaults = [(card, path) for card, path in defaults if path is not None]
+        if defaults:
+            self.snapshot()
+            for card, upscaled_path in defaults:
+                card.upscaled_path = upscaled_path
+            self.refresh_cards()
 
     def _build_console_panel(self):
         panel = QFrame(objectName="ConsolePanel")

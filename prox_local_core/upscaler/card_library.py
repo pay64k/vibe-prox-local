@@ -12,7 +12,7 @@ import shutil
 from PIL import Image
 
 from .decklist import DeckCard, normalize_set_code
-from .image_engine import UPSCALE_ENGINE_METADATA_KEY
+from .image_engine import Engine, UPSCALE_ENGINE_METADATA_KEY
 from .limitless_import import fetch_card_image
 
 
@@ -188,9 +188,9 @@ def load_library_root(config_path: Path | None = None) -> Path | None:
     if not config_path.is_file():
         return None
     try:
-        data = json.loads(config_path.read_text(encoding="utf-8"))
+        data = _read_library_config(config_path)
         root = data["library_root"]
-    except (OSError, UnicodeError, KeyError, TypeError, json.JSONDecodeError) as error:
+    except (OSError, KeyError, TypeError) as error:
         raise OSError(f"Could not read the saved card-library folder: {error}") from error
     if not isinstance(root, str) or not root.strip():
         raise OSError("The saved card-library folder is invalid.")
@@ -200,15 +200,57 @@ def load_library_root(config_path: Path | None = None) -> Path | None:
 def save_library_root(root: Path, config_path: Path | None = None) -> None:
     config_path = config_path or _library_config_path()
     try:
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = config_path.with_suffix(".tmp")
-        temporary.write_text(
-            json.dumps({"library_root": str(root)}, indent=2),
-            encoding="utf-8",
-        )
-        temporary.replace(config_path)
+        data = _read_library_config(config_path)
+        data["library_root"] = str(root)
+        _write_library_config(data, config_path)
     except OSError as error:
         raise OSError(f"Could not save the card-library folder: {error}") from error
+
+
+def load_default_upscale_engine(config_path: Path | None = None) -> Engine:
+    config_path = config_path or _library_config_path()
+    if not config_path.is_file():
+        return Engine.AI_GENERAL
+    try:
+        value = _read_library_config(config_path).get(
+            "default_upscale_engine", Engine.AI_GENERAL.value
+        )
+        return Engine(value)
+    except (OSError, TypeError, ValueError) as error:
+        raise OSError(f"Could not read the default upscale engine: {error}") from error
+
+
+def save_default_upscale_engine(
+    engine: Engine | str,
+    config_path: Path | None = None,
+) -> None:
+    config_path = config_path or _library_config_path()
+    try:
+        value = Engine(engine).value
+        data = _read_library_config(config_path)
+        data["default_upscale_engine"] = value
+        _write_library_config(data, config_path)
+    except (OSError, TypeError, ValueError) as error:
+        raise OSError(f"Could not save the default upscale engine: {error}") from error
+
+
+def _read_library_config(config_path: Path) -> dict:
+    if not config_path.is_file():
+        return {}
+    try:
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise OSError(f"Could not read settings: {error}") from error
+    if not isinstance(data, dict):
+        raise OSError("The saved settings must be a JSON object.")
+    return data
+
+
+def _write_library_config(data: dict, config_path: Path) -> None:
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = config_path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    temporary.replace(config_path)
 
 
 def _file_hash(path: Path) -> str:

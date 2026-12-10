@@ -7,7 +7,6 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QComboBox,
     QFormLayout,
     QFrame,
     QHBoxLayout,
@@ -32,13 +31,15 @@ from .upscaler.cpu_runtime import (
     is_runtime_installed,
     runtime_directory,
 )
+from .upscaler.card_library import (
+    load_default_upscale_engine,
+)
 from .upscaler.image_engine import (
     AI_MODELS,
     REAL_CUGAN_MODELS,
-    REAL_CUGAN_OUTPUT_VARIANTS,
     SPANDREL_MODELS,
-    SPANDREL_OUTPUT_VARIANTS,
     Engine,
+    output_variant_for_engine,
     scale_factor_for_engine,
     upscale_file,
 )
@@ -46,6 +47,13 @@ from .upscaler.image_engine import (
 
 class UpscalerWorkflowMixin:
     def _initialize_upscaler_workflow(self):
+        try:
+            self.default_upscale_engine = load_default_upscale_engine()
+        except OSError as error:
+            QMessageBox.critical(
+                self, "Default upscale engine could not be loaded", str(error)
+            )
+            raise
         self._upscale_queue_paths = []
         self._upscale_states = {}
         self._upscale_events = queue.Queue()
@@ -91,21 +99,6 @@ class UpscalerWorkflowMixin:
         controls_layout = QVBoxLayout(controls_panel)
         controls_layout.setContentsMargins(14, 14, 14, 14)
         controls_layout.setSpacing(10)
-        controls_layout.addWidget(QLabel("UPSCALE ENGINE", objectName="Eyebrow"))
-        self.upscale_engine = QComboBox()
-        for engine in Engine:
-            self.upscale_engine.addItem(engine.display_name, engine.value)
-        controls_layout.addWidget(self.upscale_engine)
-        self.upscale_engine_hint = QLabel()
-        self.upscale_engine_hint.setWordWrap(True)
-        controls_layout.addWidget(self.upscale_engine_hint)
-        self.upscale_engine.currentIndexChanged.connect(self._update_upscale_engine_hint)
-
-        controls_layout.addWidget(QLabel("CPU AI RUNTIME", objectName="Eyebrow"))
-        self.install_ai_button = QPushButton("Install CPU AI (~345 MB)")
-        self.install_ai_button.clicked.connect(self.install_upscale_ai)
-        controls_layout.addWidget(self.install_ai_button)
-
         controls_layout.addWidget(QLabel("QUEUE PROGRESS", objectName="Eyebrow"))
         self.upscale_overall_progress = QProgressBar()
         self.upscale_overall_progress.setRange(0, 100)
@@ -134,8 +127,6 @@ class UpscalerWorkflowMixin:
         workspace.setStretchFactor(1, 0)
         workspace.setSizes([820, 360])
 
-        self._update_upscale_engine_hint(self.upscale_engine.currentIndex())
-        self._update_ai_install_status()
         self._refresh_upscale_queue()
         return page
 
@@ -186,10 +177,7 @@ class UpscalerWorkflowMixin:
             bool(count) and not self._upscale_worker_is_running()
         )
         self.upscale_clear_button.setEnabled(not self._upscale_worker_is_running())
-        self.upscale_engine.setEnabled(not self._upscale_worker_is_running())
-        self.install_ai_button.setEnabled(
-            not self._upscale_worker_is_running() and not is_runtime_installed()
-        )
+        self._update_ai_install_status()
 
     @staticmethod
     def _elapsed_for_state(state):
@@ -226,11 +214,7 @@ class UpscalerWorkflowMixin:
         if not pending:
             self.upscale_status.setText("There are no queued images to process.")
             return
-        try:
-            engine = Engine(self.upscale_engine.currentData())
-        except ValueError:
-            QMessageBox.critical(self, "Invalid engine", "Choose a supported upscaling engine.")
-            return
+        engine = self.default_upscale_engine
         if (
             engine in AI_MODELS
             or engine in REAL_CUGAN_MODELS
@@ -295,9 +279,7 @@ class UpscalerWorkflowMixin:
                 self._upscale_events.put(("item_start", (path, index, len(paths), started)))
                 try:
                     scale_factor = scale_factor_for_engine(engine)
-                    variant = REAL_CUGAN_OUTPUT_VARIANTS.get(engine) or SPANDREL_OUTPUT_VARIANTS.get(
-                        engine
-                    )
+                    variant = output_variant_for_engine(engine)
                     if library.contains_upscaled(path, scale_factor, variant):
                         output_path = library.output_path_for(path, scale_factor, variant)
                         outcome = ("skipped", output_path)
@@ -396,7 +378,13 @@ class UpscalerWorkflowMixin:
             elif event == "install_progress":
                 self.upscale_overall_progress.setRange(0, 100)
                 self.upscale_overall_progress.setValue(value)
+                self.settings_ai_progress.setValue(value)
                 self.upscale_status.setText("Installing CPU AI runtime… {}%".format(value))
+                if hasattr(self, "settings_ai_status"):
+                    self.settings_ai_status.setText(
+                        "Downloading and installing CPU AI… {}%".format(value)
+                    )
+                self._update_ai_install_status()
             elif event == "install_done":
                 self._finish_ai_install(value)
             elif event == "finished":
@@ -406,10 +394,20 @@ class UpscalerWorkflowMixin:
 
     def _refresh_arranged_upscale_options(self, source_path):
         normalized = os.path.normcase(os.path.abspath(source_path))
-        if any(
-            os.path.normcase(os.path.abspath(card.path)) == normalized
-            for card in self.cards
-        ):
+        card = next(
+            (
+                card
+                for card in self.cards
+                if os.path.normcase(os.path.abspath(card.path)) == normalized
+            ),
+            None,
+        )
+        if card is not None:
+            if card.upscaled_path is None:
+                upscaled_path = self.default_upscaled_path_for(source_path)
+                if upscaled_path is not None:
+                    self.snapshot()
+                    card.upscaled_path = upscaled_path
             self.refresh_cards()
 
     def _refresh_upscale_elapsed(self):
@@ -483,10 +481,23 @@ class UpscalerWorkflowMixin:
     def _update_ai_install_status(self):
         installed = is_runtime_installed()
         if hasattr(self, "install_ai_button"):
-            self.install_ai_button.setText(
-                "CPU AI installed" if installed else "Install CPU AI (~345 MB)"
+            if self._upscale_installing:
+                self.install_ai_button.setText("Installing CPU AI…")
+            else:
+                self.install_ai_button.setText(
+                    "CPU AI installed" if installed else "Install CPU AI (~345 MB)"
+                )
+            self.install_ai_button.setEnabled(
+                not installed
+                and not self._upscale_worker_is_running()
+                and not self._upscale_installing
             )
-            self.install_ai_button.setEnabled(not installed and not self._upscale_worker_is_running())
+        if hasattr(self, "settings_ai_status") and installed:
+            self.settings_ai_status.setText("CPU AI runtime and models are installed.")
+        elif hasattr(self, "settings_ai_status") and not self._upscale_installing:
+            self.settings_ai_status.setText(
+                "Install local CPU AI models to enable AI upscaling."
+            )
 
     def install_upscale_ai(self):
         if self._upscale_worker_is_running() or is_runtime_installed():
@@ -504,6 +515,10 @@ class UpscalerWorkflowMixin:
         self._upscale_cancel.clear()
         self._upscale_installing = True
         self.upscale_cancel_button.setEnabled(True)
+        self.install_ai_button.setEnabled(False)
+        self.install_ai_button.setText("Installing CPU AI…")
+        self.settings_ai_status.setText("Preparing CPU AI installation…")
+        self.settings_ai_progress.setValue(0)
         self.upscale_overall_progress.setRange(0, 100)
         self.upscale_overall_progress.setValue(0)
         self._upscale_timer = QTimer(self)
@@ -540,10 +555,14 @@ class UpscalerWorkflowMixin:
         if succeeded:
             self.upscale_status.setText("CPU AI engine installed and ready.")
             self.upscale_overall_progress.setValue(100)
+            self.settings_ai_progress.setValue(100)
+            self.settings_ai_status.setText("CPU AI runtime and models are installed.")
         elif message == "Installation cancelled.":
             self.upscale_status.setText(message)
+            self.settings_ai_status.setText(message)
         else:
             self.upscale_status.setText("CPU AI installation failed.")
+            self.settings_ai_status.setText("CPU AI installation failed.")
             QMessageBox.critical(
                 self,
                 "CPU AI installation failed",

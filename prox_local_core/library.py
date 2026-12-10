@@ -14,10 +14,25 @@ from PySide6.QtWidgets import (
 
 from .config import Card, IMAGE_TYPES, MAX_CARD_COPIES
 from .rendering import card_image_path
-from .upscaler.image_engine import UPSCALE_ENGINE_METADATA_KEY
+from .upscaler.image_engine import (
+    UPSCALE_ENGINE_METADATA_KEY,
+    output_variant_for_engine,
+    scale_factor_for_engine,
+)
 
 
 class CardLibraryMixin:
+    def default_upscaled_path_for(self, source_path):
+        try:
+            output = self.card_library.output_path_for(
+                Path(source_path),
+                scale_factor_for_engine(self.default_upscale_engine),
+                output_variant_for_engine(self.default_upscale_engine),
+            )
+        except ValueError:
+            return None
+        return str(output) if output.is_file() else None
+
     def import_files(self):
         paths, _selected_filter = QFileDialog.getOpenFileNames(
             self,
