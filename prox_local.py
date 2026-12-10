@@ -2,6 +2,7 @@
 
 import sys
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
 from prox_local_core.app import ProxLocalApp
@@ -33,6 +34,7 @@ def main():
     application.setApplicationName(APP_NAME)
     window = ProxLocalApp()
     window.show()
+    QTimer.singleShot(0, window.show_welcome_if_first_run)
     return application.exec()
 
 

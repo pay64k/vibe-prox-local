@@ -330,7 +330,7 @@ class UIMixin:
         layout.addWidget(self.workflow_tab_bar)
         layout.addStretch(1)
         utilities = QWidget(header, objectName="HeaderUtilities")
-        utilities.setMinimumWidth(264)
+        utilities.setMinimumWidth(302)
         header.header_utilities = utilities
         utilities_layout = QHBoxLayout(utilities)
         utilities_layout.setContentsMargins(0, 0, 0, 0)
@@ -390,8 +390,219 @@ class UIMixin:
         self.settings_button.setAccessibleName("Settings")
         self.settings_button.clicked.connect(self.show_settings)
         utilities_layout.addWidget(self.settings_button)
+        self.tutorial_button = QPushButton("?", utilities)
+        self.tutorial_button.setObjectName("HeaderActionButton")
+        self.tutorial_button.setFixedSize(38, 38)
+        self.tutorial_button.setToolTip("Tutorials")
+        self.tutorial_button.setAccessibleName("Tutorials")
+        self.tutorial_button.clicked.connect(self.show_tutorial_menu)
+        utilities_layout.addWidget(self.tutorial_button)
         layout.addWidget(utilities)
         parent_layout.addWidget(header)
+
+    def show_welcome_if_first_run(self):
+        settings = self._layout_settings()
+        if settings is not None:
+            settings.sync()
+            if settings.status() != QSettings.Status.NoError:
+                self.log_console_message(
+                    "Tutorial", "Could not read the saved tutorial preference."
+                )
+            elif settings.value("tutorial/welcome-shown", False, bool):
+                return
+
+        dialog = QDialog(self)
+        dialog.setObjectName("WelcomeDialog")
+        dialog.setWindowTitle("Welcome to Prox Local")
+        dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        dialog.setMinimumWidth(390)
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(12)
+        layout.addWidget(QLabel("Welcome to Prox Local", objectName="SectionTitle"))
+        description = QLabel("Turn card images into print-ready sheets.")
+        description.setWordWrap(True)
+        layout.addWidget(description)
+
+        self.welcome_tour_button = QPushButton("Start quick tour")
+        self.welcome_tour_button.setObjectName("AccentButton")
+        self.welcome_decklist_button = QPushButton("I have a decklist")
+        self.welcome_explore_button = QPushButton("Explore on my own")
+        layout.addWidget(self.welcome_tour_button)
+        layout.addWidget(self.welcome_decklist_button)
+        layout.addWidget(self.welcome_explore_button)
+
+        choice = {"tour": False, "decklist": False}
+
+        def start_tour():
+            choice["tour"] = True
+            dialog.accept()
+
+        def start_decklist_tour():
+            choice["decklist"] = True
+            dialog.accept()
+
+        self.welcome_tour_button.clicked.connect(start_tour)
+        self.welcome_decklist_button.clicked.connect(start_decklist_tour)
+        self.welcome_explore_button.clicked.connect(dialog.accept)
+        dialog.exec()
+
+        if settings is not None:
+            settings.setValue("tutorial/welcome-shown", True)
+            settings.sync()
+            if settings.status() != QSettings.Status.NoError:
+                self.log_console_message(
+                    "Tutorial", "Could not save the tutorial preference."
+                )
+
+        if choice["tour"]:
+            self.start_tutorial()
+        elif choice["decklist"]:
+            self.start_tutorial(decklist_mode=True)
+
+    def show_tutorial_menu(self):
+        if not hasattr(self, "tutorial_menu"):
+            self.tutorial_menu = QMenu(self)
+            tutorial_actions = (
+                ("Quick start tour", 0, False),
+                ("Use a decklist", 0, True),
+                ("Import local images", 0, False),
+                ("Upscale images (optional)", 1, False),
+                ("Arrange a sheet", 2, False),
+                ("Export a PDF", 3, False),
+            )
+            self.tutorial_actions = {}
+            for label, step, decklist_mode in tutorial_actions:
+                action = self.tutorial_menu.addAction(label)
+                action.triggered.connect(
+                    lambda _checked=False, start=step, decklist=decklist_mode:
+                    self.start_tutorial(start, decklist)
+                )
+                self.tutorial_actions[label] = action
+        position = self.tutorial_button.mapToGlobal(
+            self.tutorial_button.rect().bottomLeft()
+        )
+        self.tutorial_menu.popup(position)
+
+    def start_tutorial(self, start_step=0, decklist_mode=False):
+        if not hasattr(self, "tutorial_dialog"):
+            self._build_tutorial_dialog()
+        self._tutorial_decklist_mode = decklist_mode
+        self._show_tutorial_step(start_step)
+        self.tutorial_dialog.show()
+        self.tutorial_dialog.raise_()
+        self.tutorial_dialog.activateWindow()
+
+    def _build_tutorial_dialog(self):
+        dialog = QDialog(self)
+        dialog.setObjectName("TutorialDialog")
+        dialog.setWindowTitle("Prox Local Tutorial")
+        dialog.setWindowModality(Qt.WindowModality.NonModal)
+        dialog.setMinimumWidth(390)
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(10)
+
+        self.tutorial_progress_label = QLabel(objectName="Eyebrow")
+        layout.addWidget(self.tutorial_progress_label)
+        self.tutorial_title_label = QLabel(objectName="SectionTitle")
+        layout.addWidget(self.tutorial_title_label)
+        self.tutorial_body_label = QLabel()
+        self.tutorial_body_label.setWordWrap(True)
+        layout.addWidget(self.tutorial_body_label)
+
+        buttons = QHBoxLayout()
+        self.tutorial_back_button = QPushButton("Back")
+        self.tutorial_next_button = QPushButton("Next")
+        self.tutorial_next_button.setObjectName("AccentButton")
+        self.tutorial_skip_button = QPushButton("Skip tutorial")
+        buttons.addWidget(self.tutorial_back_button)
+        buttons.addStretch(1)
+        buttons.addWidget(self.tutorial_skip_button)
+        buttons.addWidget(self.tutorial_next_button)
+        layout.addLayout(buttons)
+        self.tutorial_back_button.clicked.connect(
+            lambda: self._show_tutorial_step(self._tutorial_step - 1)
+        )
+        self.tutorial_next_button.clicked.connect(self._advance_tutorial)
+        self.tutorial_skip_button.clicked.connect(dialog.hide)
+        self.tutorial_dialog = dialog
+
+    def _show_tutorial_step(self, step):
+        if self._tutorial_decklist_mode:
+            steps = (
+                (
+                    "Decklist",
+                    "Paste your Limitless decklist into the Project panel on the left. Prox Local syncs the cards and fetches missing artwork; review the result in Arrange.",
+                    2,
+                ),
+                (
+                    "Arrange",
+                    "Set copy counts, reorder cards by dragging the preview, and adjust paper and print settings.",
+                    2,
+                ),
+                (
+                    "Export",
+                    "Review the sheet, adjust tint if needed, then export a print-ready PDF.",
+                    3,
+                ),
+                (
+                    "Ready to print",
+                    "Your decklist is ready to arrange and export. Use Tutorials in the header to revisit any step.",
+                    None,
+                ),
+            )
+        else:
+            steps = (
+                (
+                    "Library",
+                    "Import local images here, or paste a decklist in Project. Prox Local fetches missing Limitless card art.",
+                    0,
+                ),
+                (
+                    "Upscale (optional)",
+                    "Upscaling can improve low-resolution images. Queue cards from Library or Arrange; you can skip this and still export.",
+                    1,
+                ),
+                (
+                    "Arrange",
+                    "Set copy counts, reorder cards by dragging the preview, and adjust paper and print settings.",
+                    2,
+                ),
+                (
+                    "Export",
+                    "Review the sheet, adjust tint if needed, then export a print-ready PDF.",
+                    3,
+                ),
+                (
+                    "Ready to print",
+                    "Add images, arrange the sheet, and export a PDF. Use Tutorials in the header to revisit any step.",
+                    None,
+                ),
+            )
+        self._tutorial_step = max(0, min(step, len(steps) - 1))
+        self._tutorial_step_count = len(steps)
+        title, body, tab_index = steps[self._tutorial_step]
+        self.tutorial_progress_label.setText(
+            "STEP {} OF {}".format(self._tutorial_step + 1, len(steps))
+        )
+        self.tutorial_title_label.setText(title)
+        self.tutorial_body_label.setText(body)
+        self.tutorial_back_button.setEnabled(self._tutorial_step > 0)
+        self.tutorial_next_button.setText(
+            "Done" if self._tutorial_step == len(steps) - 1 else "Next"
+        )
+        self.tutorial_skip_button.setVisible(
+            self._tutorial_step < len(steps) - 1
+        )
+        if tab_index is not None:
+            self.workflow_tabs.setCurrentIndex(tab_index)
+
+    def _advance_tutorial(self):
+        if self._tutorial_step == self._tutorial_step_count - 1:
+            self.tutorial_dialog.hide()
+            return
+        self._show_tutorial_step(self._tutorial_step + 1)
 
     def _build_settings_dialog(self):
         dialog = QDialog(self)

@@ -218,6 +218,53 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(restarted.card_library.root, new_root.resolve())
         restarted.close()
 
+    def test_welcome_tutorial_and_workflow_navigation(self):
+        QTimer.singleShot(
+            0, lambda: self.window.welcome_decklist_button.click()
+        )
+        self.window.show_welcome_if_first_run()
+
+        self.assertTrue(self.window.tutorial_dialog.isVisible())
+        self.assertEqual(self.window.tutorial_title_label.text(), "Decklist")
+        self.assertEqual(self.window.workflow_tabs.currentIndex(), 2)
+        self.assertIn("Paste your Limitless decklist", self.window.tutorial_body_label.text())
+        self.assertEqual(
+            self.window._layout_settings().value("tutorial/welcome-shown", False, bool),
+            True,
+        )
+
+        self.window.tutorial_next_button.click()
+        self.assertEqual(self.window.tutorial_title_label.text(), "Arrange")
+        self.assertEqual(self.window.workflow_tabs.currentIndex(), 2)
+        self.window.tutorial_next_button.click()
+        self.assertEqual(self.window.tutorial_title_label.text(), "Export")
+        self.assertEqual(self.window.workflow_tabs.currentIndex(), 3)
+        self.window.tutorial_next_button.click()
+        self.assertEqual(self.window.tutorial_title_label.text(), "Ready to print")
+        self.window.tutorial_next_button.click()
+        self.assertFalse(self.window.tutorial_dialog.isVisible())
+
+        self.window.start_tutorial()
+        self.assertEqual(self.window.tutorial_title_label.text(), "Library")
+        self.assertEqual(self.window.workflow_tabs.currentIndex(), 0)
+        self.window.tutorial_skip_button.click()
+
+        QTest.mouseClick(self.window.tutorial_button, Qt.MouseButton.LeftButton)
+        self.qt_app.processEvents()
+        self.window.tutorial_actions["Use a decklist"].trigger()
+        self.assertEqual(self.window.tutorial_title_label.text(), "Decklist")
+        self.assertEqual(self.window.workflow_tabs.currentIndex(), 2)
+        self.window.tutorial_skip_button.click()
+
+        QTest.mouseClick(self.window.tutorial_button, Qt.MouseButton.LeftButton)
+        self.qt_app.processEvents()
+        self.window.tutorial_actions["Export a PDF"].trigger()
+        self.assertTrue(self.window.tutorial_dialog.isVisible())
+        self.assertEqual(self.window.workflow_tabs.currentIndex(), 3)
+        self.assertEqual(self.window.tutorial_title_label.text(), "Export")
+        self.window.tutorial_skip_button.click()
+        self.assertFalse(self.window.tutorial_dialog.isVisible())
+
     def test_default_engine_selects_its_output_for_new_arranger_cards(self):
         source = self.make_card("default-engine.png")
         original = self.window.card_library.add_manual_images([Path(source.path)])[0]
