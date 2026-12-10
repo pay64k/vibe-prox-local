@@ -1955,6 +1955,48 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(self.window._elapsed_for_state({"elapsed": 60}), "1m00s")
         self.assertEqual(self.window._elapsed_for_state({"elapsed": 125}), "2m05s")
 
+    def test_tint_presets_ignore_legacy_file(self):
+        presets_path = self.window._tint_presets_path
+        presets_path.unlink()
+        legacy_path = Path(self.temp_dir.name) / "PDF CMYK Tint" / "presets.json"
+        legacy_path.parent.mkdir(parents=True)
+        legacy_path.write_text(
+            json.dumps({"Legacy preset": next(iter(self.window.tint_presets.values()))}),
+            encoding="utf-8",
+        )
+
+        self.window._initialize_tint_workflow()
+
+        self.assertNotIn("Legacy preset", self.window.tint_presets)
+        self.assertTrue(presets_path.is_file())
+
+    def test_tint_presets_use_local_app_data(self):
+        local_app_data = Path(self.temp_dir.name) / "Local"
+        roaming_app_data = Path(self.temp_dir.name) / "Roaming"
+        roaming_presets = (
+            roaming_app_data / "ProxLocal" / "tint-presets.json"
+        )
+        roaming_presets.parent.mkdir(parents=True)
+        roaming_presets.write_text(
+            json.dumps({"Roaming preset": next(iter(self.window.tint_presets.values()))}),
+            encoding="utf-8",
+        )
+
+        with patch.dict(
+            os.environ,
+            {
+                "LOCALAPPDATA": str(local_app_data),
+                "APPDATA": str(roaming_app_data),
+            },
+        ):
+            self.window._initialize_tint_workflow()
+
+        self.assertEqual(
+            self.window._tint_presets_path,
+            local_app_data / "ProxLocal" / "tint-presets.json",
+        )
+        self.assertNotIn("Roaming preset", self.window.tint_presets)
+
     def test_decklist_syncs_arrange_and_can_send_images_to_upscale(self):
         source = self.make_card("limitless-card.png")
         original = self.window.card_library.add_manual_images([Path(source.path)])[0]

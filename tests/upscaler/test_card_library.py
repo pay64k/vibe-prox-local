@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -198,6 +199,21 @@ class CardLibraryTests(unittest.TestCase):
             self.assertEqual(
                 load_default_upscale_engine(config), Engine.AI_ULTRASHARP
             )
+
+    def test_library_root_ignores_legacy_cardsharp_config(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            local_app_data = Path(directory)
+            legacy_config = local_app_data / "CardSharp" / "library.json"
+            legacy_config.parent.mkdir()
+            legacy_config.write_text(
+                json.dumps({"library_root": str(local_app_data / "Legacy Cards")}),
+                encoding="utf-8",
+            )
+
+            with patch.dict(os.environ, {"LOCALAPPDATA": str(local_app_data)}):
+                self.assertIsNone(load_library_root())
+
+            self.assertTrue(legacy_config.is_file())
 
 
 if __name__ == "__main__":

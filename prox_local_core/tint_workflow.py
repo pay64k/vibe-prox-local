@@ -26,11 +26,13 @@ from .tinting import DEFAULT_PRESET, DEFAULT_PRESET_NAME
 
 class TintWorkflowMixin:
     def _initialize_tint_workflow(self):
-        app_data = Path(
-            os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        app_data = (
+            Path(local_app_data)
+            if local_app_data
+            else Path.home() / "AppData" / "Local"
         )
         self._tint_presets_path = app_data / "ProxLocal" / "tint-presets.json"
-        self._legacy_tint_presets_path = app_data / "PDF CMYK Tint" / "presets.json"
         self.tint_presets = {}
         self.tint_preset_warning = ""
         self._load_tint_presets()
@@ -39,10 +41,7 @@ class TintWorkflowMixin:
         self.tint_print_values = False
 
     def _load_tint_presets(self):
-        source_path = self._tint_presets_path
-        if not source_path.is_file() and self._legacy_tint_presets_path.is_file():
-            source_path = self._legacy_tint_presets_path
-        if not source_path.is_file():
+        if not self._tint_presets_path.is_file():
             self.tint_presets = {DEFAULT_PRESET_NAME: dict(DEFAULT_PRESET)}
             try:
                 self._write_tint_presets(self.tint_presets)
@@ -50,7 +49,7 @@ class TintWorkflowMixin:
                 self.tint_preset_warning = "Could not save tint presets: {}".format(error)
             return
         try:
-            data = json.loads(source_path.read_text(encoding="utf-8"))
+            data = json.loads(self._tint_presets_path.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
                 raise ValueError("The preset file must contain an object.")
             presets = {}

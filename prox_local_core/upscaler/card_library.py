@@ -22,12 +22,6 @@ def _library_config_path() -> Path:
     return root / "ProxLocal" / "library.json"
 
 
-def _legacy_library_config_path() -> Path:
-    local_app_data = os.environ.get("LOCALAPPDATA")
-    root = Path(local_app_data) if local_app_data else Path.home()
-    return root / "CardSharp" / "library.json"
-
-
 LIBRARY_CONFIG = _library_config_path()
 LIBRARY_CATEGORIES = ("Limitless", "Other")
 UPSCALED_OUTPUTS = (
@@ -181,10 +175,7 @@ _IMAGE_SUFFIXES = {".bmp", ".gif", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".w
 
 
 def load_library_root(config_path: Path | None = None) -> Path | None:
-    if config_path is None:
-        config_path = _library_config_path()
-        if not config_path.is_file():
-            config_path = _legacy_library_config_path()
+    config_path = config_path or _library_config_path()
     if not config_path.is_file():
         return None
     try:
