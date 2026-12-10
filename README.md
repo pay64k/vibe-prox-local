@@ -78,7 +78,7 @@ Or, with Just installed, run `just test`.
 - Images are scaled up or down to fill the card while preserving their aspect ratio; mismatched image proportions are center-cropped, and low-resolution images may look soft when enlarged. Configure edge-extended bleed outside the unchanged trim size, cut lines, and rounded corners.
 - Sort by name and export print-ready PDF sheets with cut lines.
 - Use the fixed dark charcoal theme with periwinkle controls and a pink PDF export action.
-- Buttons use the same soft-pop raised/inset lighting treatment while retaining their existing colors. Colored buttons use matching diagonal gradients in their pink or periwinkle palette, and buttons lift with a soft animated shadow on hover.
+- Buttons use beveled raised/inset lighting while retaining their existing colors. Colored buttons use matching diagonal gradients in their pink or periwinkle palette; hover and press states change immediately without button animations.
 
 New projects default to 0 mm margins, 0 mm card gap, 0 mm row/column offsets, 1 mm bleed, 1200 DPI, and 10 px cut lines. Export supports 72–1200 DPI; outside-only cut lines extend to the paper edges. Cut-line width is adjustable from 1–20 px.
 

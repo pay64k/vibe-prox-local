@@ -1,52 +1,7 @@
-from PySide6.QtCore import (
-    QAbstractAnimation,
-    QEvent,
-    QEasingCurve,
-    QParallelAnimationGroup,
-    QPropertyAnimation,
-    QPointF,
-    QObject,
-)
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QGraphicsDropShadowEffect, QPushButton
 
 
 PRIMARY_COLOR = "#ef65c2"
-
-
-class ButtonHoverAnimation(QObject):
-    def __init__(self, button):
-        super().__init__(button)
-        self.button = button
-        self.shadow = QGraphicsDropShadowEffect(button)
-        self.shadow.setBlurRadius(0)
-        self.shadow.setOffset(QPointF(0, 0))
-        self.shadow.setColor(QColor(0, 0, 0, 0))
-        button.setGraphicsEffect(self.shadow)
-
-        self.animation = QParallelAnimationGroup(self)
-        self._add_animation(b"blurRadius", 0.0, 20.0)
-        self._add_animation(b"offset", QPointF(0, 0), QPointF(3, 6))
-        self._add_animation(b"color", QColor(0, 0, 0, 0), QColor(0, 0, 0, 180))
-        button.installEventFilter(self)
-
-    def _add_animation(self, property_name, start_value, end_value):
-        animation = QPropertyAnimation(self.shadow, property_name, self.animation)
-        animation.setDuration(240)
-        animation.setStartValue(start_value)
-        animation.setEndValue(end_value)
-        animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
-        self.animation.addAnimation(animation)
-
-    def eventFilter(self, watched, event):
-        if watched is self.button:
-            if event.type() == QEvent.Type.Enter:
-                self.animation.setDirection(QAbstractAnimation.Direction.Forward)
-                self.animation.start()
-            elif event.type() == QEvent.Type.Leave:
-                self.animation.setDirection(QAbstractAnimation.Direction.Backward)
-                self.animation.start()
-        return False
 
 
 class ThemeMixin:
@@ -342,9 +297,6 @@ class ThemeMixin:
             }}
             """.format(**colors)
         )
-        self._button_hover_animations = [
-            ButtonHoverAnimation(button) for button in self.findChildren(QPushButton)
-        ]
         palette = self.palette()
         palette.setColor(QPalette.ColorRole.Window, QColor(colors["background"]))
         palette.setColor(QPalette.ColorRole.Base, QColor(colors["panel"]))

@@ -18,7 +18,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QFrame,
-    QGraphicsDropShadowEffect,
     QLabel,
     QMessageBox,
     QPlainTextEdit,
@@ -1175,39 +1174,10 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("border-top: 1px solid #11161d;", stylesheet)
         self.assertIn("border-bottom: 1px solid #a93c82;", stylesheet)
 
-    def test_buttons_animate_elevation_on_hover(self):
-        button = next(
-            button
-            for button in self.window.findChildren(QPushButton)
-            if button.text() == "New project"
-        )
-        shadow = button.graphicsEffect()
-        self.assertIsInstance(shadow, QGraphicsDropShadowEffect)
-        self.assertEqual(shadow.blurRadius(), 0)
-
-        before = self.window.grab().toImage()
-        button_rect = button.rect().translated(button.mapTo(self.window, QPoint(0, 0)))
-        QTest.mouseMove(button, button.rect().center())
-        QTest.qWait(100)
-        self.assertGreater(shadow.blurRadius(), 0)
-        self.assertGreater(shadow.color().alpha(), 0)
-        after = self.window.grab().toImage()
-        visible_shadow_pixels = 0
-        for y in range(
-            max(0, button_rect.top() - 24),
-            min(after.height(), button_rect.bottom() + 25),
-        ):
-            for x in range(
-                max(0, button_rect.left() - 24),
-                min(after.width(), button_rect.right() + 25),
-            ):
-                if not button_rect.contains(x, y) and before.pixel(x, y) != after.pixel(x, y):
-                    visible_shadow_pixels += 1
-        self.assertGreater(visible_shadow_pixels, 0)
-
-        QTest.mouseMove(self.window, QPoint(10, self.window.height() - 10))
-        QTest.qWait(280)
-        self.assertEqual(shadow.blurRadius(), 0)
+    def test_buttons_do_not_use_animated_graphic_effects(self):
+        for button in self.window.findChildren(QPushButton):
+            with self.subTest(button=button.accessibleName() or button.text()):
+                self.assertIsNone(button.graphicsEffect())
 
     def test_card_actions_and_undo(self):
         self.window.cards = [self.make_card("first.png"), self.make_card("second.png", "blue")]
