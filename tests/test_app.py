@@ -705,27 +705,34 @@ class DesktopAppTests(unittest.TestCase):
         self.assertFalse(rejected_event.isAccepted())
         self.assertEqual(self.window.cards, [])
 
-    def test_workflow_tab_labels_expand_on_hover_and_selection(self):
+    def test_workflow_tab_labels_remain_visible_without_animation(self):
         tab_bar = self.window.workflow_tab_bar
         tab_bar.setCurrentIndex(0)
-        collapsed_width = tab_bar.tabRect(1).width()
+        initial_widths = [
+            tab_bar.tabRect(index).width() for index in range(tab_bar.count())
+        ]
 
         QTest.mouseMove(tab_bar, tab_bar.tabRect(1).center())
-        QTest.qWait(200)
-        intermediate_width = tab_bar.tabRect(1).width()
-        QTest.qWait(400)
-        expanded_width = tab_bar.tabRect(1).width()
-
-        self.assertGreater(intermediate_width, collapsed_width)
-        self.assertLess(intermediate_width, expanded_width)
-        self.assertGreater(tab_bar.tabRect(0).width(), collapsed_width)
+        QTest.qWait(550)
+        self.assertEqual(
+            [tab_bar.tabRect(index).width() for index in range(tab_bar.count())],
+            initial_widths,
+        )
+        self.assertTrue(
+            all(
+                width > tab_bar.fontMetrics().horizontalAdvance(tab_bar.tabText(index))
+                for index, width in enumerate(initial_widths)
+            )
+        )
 
         QTest.mouseClick(
             tab_bar, Qt.MouseButton.LeftButton, pos=tab_bar.tabRect(1).center()
         )
-        QTest.qWait(550)
         self.assertEqual(tab_bar.currentIndex(), 1)
-        self.assertGreater(tab_bar.tabRect(1).width(), tab_bar.tabRect(0).width())
+        self.assertEqual(
+            [tab_bar.tabRect(index).width() for index in range(tab_bar.count())],
+            initial_widths,
+        )
 
     def test_branding_and_console_stay_visible_and_collect_tab_messages(self):
         root_layout = self.window.centralWidget().layout()
