@@ -5,8 +5,8 @@ import threading
 from collections import OrderedDict
 
 from PIL import Image
-from PySide6.QtCore import QPointF, QRect, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
+from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
 from .config import Card, MM_PER_INCH, PREVIEW_DPI, layout_for
@@ -140,6 +140,9 @@ class PreviewCanvas(ZoomPanMixin, QWidget):
         self._rendered_zoom_factor = 1.0
         self._message = "PAGE READY FOR CARDS"
         self._show_empty_hint = True
+        self._drag_start_index = None
+        self._drag_target_index = None
+        self._drag_position = None
 
     def set_background(self, color):
         self._background = QColor(color)
@@ -195,6 +198,7 @@ class PreviewCanvas(ZoomPanMixin, QWidget):
             return
         image_rect = self._zoom_rect(self._logical_pixmap_size(), self.rect(), False)
         painter.drawPixmap(image_rect, self._pixmap, self._pixmap.rect())
+        self._paint_drag_feedback(painter, image_rect)
         if self._show_empty_hint:
             painter.setPen(QColor(self.app.colors.get("muted", "#9aa7b8")))
             painter.drawText(
@@ -202,6 +206,89 @@ class PreviewCanvas(ZoomPanMixin, QWidget):
                 Qt.AlignmentFlag.AlignCenter,
                 "Add card images to build your print layout.",
             )
+
+    def _paint_drag_feedback(self, painter, image_rect):
+        if (
+            not self.interactive
+            or self._drag_start_index is None
+            or self._drag_position is None
+            or self.app.settings["sort_by_name"]
+        ):
+            return
+        geometry = self.app._preview_geometry
+        if geometry is None:
+            return
+        layout = geometry[4]
+        source_rect = self._slot_rect(self._drag_start_index, image_rect, layout)
+        if source_rect.isEmpty():
+            return
+        painter.save()
+        painter.fillRect(source_rect, QColor(0, 0, 0, 135))
+
+        accent = QColor(self.app.colors.get("accent", "#8b83ff"))
+        target_rect = None
+        if self._drag_target_index is not None:
+            target_rect = self._slot_rect(
+                self._drag_target_index,
+                image_rect,
+                layout,
+            )
+            highlight = QColor(accent)
+            highlight.setAlpha(72)
+            painter.fillRect(target_rect, highlight)
+            painter.setPen(QPen(accent, 2))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(target_rect.adjusted(1, 1, -1, -1), 5, 5)
+
+        slot_image_rect = self._slot_pixmap_rect(self._drag_start_index, layout)
+        if not slot_image_rect.isEmpty():
+            ghost_rect = QRectF(
+                self._drag_position.x() - source_rect.width() / 2,
+                self._drag_position.y() - source_rect.height() / 2,
+                source_rect.width(),
+                source_rect.height(),
+            )
+            painter.setOpacity(0.82)
+            painter.drawPixmap(ghost_rect, self._pixmap, slot_image_rect)
+            painter.setOpacity(1)
+            painter.setPen(QPen(accent, 2))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(ghost_rect.adjusted(1, 1, -1, -1), 5, 5)
+        painter.restore()
+
+    def _slot_rect(self, index, image_rect, layout):
+        columns = layout["columns"]
+        row, column = divmod(index, columns)
+        if row >= layout["rows"]:
+            return QRectF()
+        scale_x = image_rect.width() / layout["page_width"]
+        scale_y = image_rect.height() / layout["page_height"]
+        bleed = layout["bleed"]
+        width = self.app.settings["card_width"] + 2 * bleed
+        height = self.app.settings["card_height"] + 2 * bleed
+        return QRectF(
+            image_rect.x() + layout["column_positions"][column] * scale_x,
+            image_rect.y() + layout["row_positions"][row] * scale_y,
+            width * scale_x,
+            height * scale_y,
+        )
+
+    def _slot_pixmap_rect(self, index, layout):
+        columns = layout["columns"]
+        row, column = divmod(index, columns)
+        if row >= layout["rows"]:
+            return QRectF()
+        scale_x = self._pixmap.width() / layout["page_width"]
+        scale_y = self._pixmap.height() / layout["page_height"]
+        bleed = layout["bleed"]
+        width = self.app.settings["card_width"] + 2 * bleed
+        height = self.app.settings["card_height"] + 2 * bleed
+        return QRectF(
+            layout["column_positions"][column] * scale_x,
+            layout["row_positions"][row] * scale_y,
+            width * scale_x,
+            height * scale_y,
+        )
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -226,6 +313,10 @@ class PreviewCanvas(ZoomPanMixin, QWidget):
         point = event.position().toPoint()
         if event.button() == Qt.MouseButton.LeftButton:
             self.app.drag_start(point.x(), point.y())
+            self._drag_start_index = self.app._drag_start_index
+            self._drag_target_index = self._drag_start_index
+            self._drag_position = QPointF(point)
+            self.update()
             event.accept()
         elif event.button() == Qt.MouseButton.RightButton:
             self.app.show_preview_context_menu(point.x(), point.y(), event.globalPosition().toPoint())
@@ -246,11 +337,24 @@ class PreviewCanvas(ZoomPanMixin, QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             point = event.position().toPoint()
             self.app.drag_end(point.x(), point.y())
+            self._drag_start_index = None
+            self._drag_target_index = None
+            self._drag_position = None
+            self.update()
             event.accept()
         else:
             super().mouseReleaseEvent(event)
 
     def mouseMoveEvent(self, event):
+        if self.interactive and self._drag_start_index is not None:
+            self._drag_position = QPointF(event.position())
+            self._drag_target_index = self.app._item_index_at(
+                round(self._drag_position.x()),
+                round(self._drag_position.y()),
+            )
+            self.update()
+            event.accept()
+            return
         if (
             not self.interactive
             and self._move_pan(

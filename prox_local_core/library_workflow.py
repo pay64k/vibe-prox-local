@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
     QAbstractItemView,
@@ -241,9 +242,9 @@ class LibraryWorkflowMixin:
         header.setContentsMargins(0, 14, 0, 0)
         title = QLabel("Card library", objectName="SectionTitle")
         header.addWidget(title)
-        header.addStretch(1)
-        self.library_count = QLabel("0 images", objectName="Eyebrow")
+        self.library_count = QLabel("0 cards", objectName="Eyebrow")
         header.addWidget(self.library_count)
+        header.addStretch(1)
         layout.addLayout(header)
 
         actions = QHBoxLayout()
@@ -251,19 +252,19 @@ class LibraryWorkflowMixin:
         self.library_search = QLineEdit(objectName="LibrarySearch")
         self.library_search.setPlaceholderText("Search cards...")
         self.library_search.setClearButtonEnabled(True)
-        self.library_search.setMinimumWidth(180)
-        self.library_search.setMaximumWidth(280)
+        self.library_search.setFixedWidth(266)
         self.library_search.textChanged.connect(self._filter_library_grid)
-        actions.addWidget(self.library_search, 1)
-        for text, callback in (
-            ("Import local images", self.import_library_images),
-            ("Choose library folder", self.choose_library_folder),
-        ):
+        actions.addWidget(self.library_search)
+        for text, callback in (("Import local images", self.import_library_images),):
             button = QPushButton(text)
+            button.setStyleSheet("padding: 8px 8px; font-size: 8.5pt;")
+            button.setSizePolicy(
+                QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred
+            )
+            button.setFixedWidth(button.sizeHint().width())
             button.clicked.connect(callback)
-            if text == "Choose library folder":
-                self.library_choose_folder_button = button
             actions.addWidget(button)
+        actions.addStretch(1)
         layout.addLayout(actions)
 
         splitter = RoundedSplitter(Qt.Orientation.Horizontal)
@@ -305,7 +306,8 @@ class LibraryWorkflowMixin:
         preview_layout.addWidget(self.library_preview, 1)
         preview_navigation = QHBoxLayout()
         preview_navigation.setContentsMargins(0, 0, 0, 0)
-        self.library_preview_previous = QPushButton("←")
+        self.library_preview_previous = QPushButton("<")
+        self.library_preview_previous.setObjectName("LibraryPreviewArrowButton")
         self.library_preview_previous.setToolTip("Show previous image")
         self.library_preview_previous.setAccessibleName("Previous library preview")
         self.library_preview_previous.setEnabled(False)
@@ -313,7 +315,8 @@ class LibraryWorkflowMixin:
             lambda: self._step_library_preview(-1)
         )
         preview_navigation.addWidget(self.library_preview_previous)
-        self.library_preview_next = QPushButton("→")
+        self.library_preview_next = QPushButton(">")
+        self.library_preview_next.setObjectName("LibraryPreviewArrowButton")
         self.library_preview_next.setToolTip("Show next image")
         self.library_preview_next.setAccessibleName("Next library preview")
         self.library_preview_next.setEnabled(False)
@@ -429,7 +432,7 @@ class LibraryWorkflowMixin:
             if select_path and os.path.normcase(str(path)) == os.path.normcase(str(select_path)):
                 selected_row = row
         self.library_count.setText(
-            "{} image{}".format(len(paths), "" if len(paths) == 1 else "s")
+            "{} card{}".format(len(paths), "" if len(paths) == 1 else "s")
         )
         if selected_row is not None:
             self.library_grid.setCurrentRow(selected_row)
@@ -701,6 +704,8 @@ class LibraryWorkflowMixin:
         )
 
     def choose_library_folder(self):
+        if self._library_import_active:
+            return
         folder = QFileDialog.getExistingDirectory(
             self,
             "Choose card library folder",
@@ -716,6 +721,7 @@ class LibraryWorkflowMixin:
             QMessageBox.critical(self, "Cannot use library folder", str(error))
             return
         self.card_library = library
+        self.library_root_label.setText(str(library.root))
         self._library_quantity_by_path.clear()
         self._latest_deck_paths.clear()
         self.send_deck_upscale_button.setEnabled(False)
@@ -825,8 +831,10 @@ class LibraryWorkflowMixin:
             normalized = os.path.normcase(os.path.abspath(path))
             if normalized in existing:
                 continue
-            output = self.card_library.existing_upscaled_path_for(path)
-            upscaled_path = str(output) if output is not None else None
+            upscaled_path = self.default_upscaled_path_for(path)
+            if upscaled_path is None:
+                output = self.card_library.existing_upscaled_path_for(path)
+                upscaled_path = str(output) if output is not None else None
             quantity = self._library_quantity_by_path.get(normalized, 1)
             additions.append(Card(str(path), quantity, upscaled_path))
 
@@ -850,6 +858,7 @@ class LibraryWorkflowMixin:
             self.library_decklist_editor.blockSignals(signals_were_blocked)
 
     def _decklist_editor_changed(self):
+        self._update_header_project_state()
         if not self._building:
             self._queue_decklist_sync()
 
@@ -1045,6 +1054,8 @@ class LibraryWorkflowMixin:
                 current.upscaled_path if current is not None else None
             )
             if upscaled_path is None:
+                upscaled_path = self.default_upscaled_path_for(path)
+            if upscaled_path is None:
                 try:
                     output = self.card_library.existing_upscaled_path_for(path)
                 except ValueError:
@@ -1114,7 +1125,7 @@ class LibraryWorkflowMixin:
         self.library_decklist_editor.setEnabled(False)
         self.limitless_fetch_button.setEnabled(False)
         self.limitless_cancel_button.setEnabled(True)
-        self.library_choose_folder_button.setEnabled(False)
+        self.settings_library_choose_button.setEnabled(False)
         self.limitless_progress.setVisible(True)
         self.limitless_progress.setMaximum(len(entries))
         self.limitless_progress.setValue(0)
@@ -1190,7 +1201,7 @@ class LibraryWorkflowMixin:
         self._library_import_active = False
         self.limitless_fetch_button.setEnabled(True)
         self.limitless_cancel_button.setEnabled(False)
-        self.library_choose_folder_button.setEnabled(True)
+        self.settings_library_choose_button.setEnabled(True)
         self.library_decklist_editor.setEnabled(True)
         self.limitless_progress.setVisible(False)
         saved = [(path, quantity) for path, quantity, _deck_card in resolved]

@@ -26,23 +26,22 @@ from .tinting import DEFAULT_PRESET, DEFAULT_PRESET_NAME
 
 class TintWorkflowMixin:
     def _initialize_tint_workflow(self):
-        app_data = Path(
-            os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        app_data = (
+            Path(local_app_data)
+            if local_app_data
+            else Path.home() / "AppData" / "Local"
         )
         self._tint_presets_path = app_data / "ProxLocal" / "tint-presets.json"
-        self._legacy_tint_presets_path = app_data / "PDF CMYK Tint" / "presets.json"
         self.tint_presets = {}
         self.tint_preset_warning = ""
         self._load_tint_presets()
         self.tint_values = dict(self.tint_presets[DEFAULT_PRESET_NAME])
-        self.tint_enabled = False
-        self.tint_print_values = True
+        self.tint_enabled = True
+        self.tint_print_values = False
 
     def _load_tint_presets(self):
-        source_path = self._tint_presets_path
-        if not source_path.is_file() and self._legacy_tint_presets_path.is_file():
-            source_path = self._legacy_tint_presets_path
-        if not source_path.is_file():
+        if not self._tint_presets_path.is_file():
             self.tint_presets = {DEFAULT_PRESET_NAME: dict(DEFAULT_PRESET)}
             try:
                 self._write_tint_presets(self.tint_presets)
@@ -50,7 +49,7 @@ class TintWorkflowMixin:
                 self.tint_preset_warning = "Could not save tint presets: {}".format(error)
             return
         try:
-            data = json.loads(source_path.read_text(encoding="utf-8"))
+            data = json.loads(self._tint_presets_path.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
                 raise ValueError("The preset file must contain an object.")
             presets = {}
@@ -103,20 +102,25 @@ class TintWorkflowMixin:
         preview_header.addStretch(1)
         self.export_layout_summary = QLabel("")
         preview_header.addWidget(self.export_layout_summary)
+        preview_layout.addLayout(preview_header)
+
+        preview_details = QHBoxLayout()
         self.export_page_info = QLabel("", objectName="PageBadge")
-        preview_header.addWidget(self.export_page_info)
+        self.export_page_info.setMinimumHeight(30)
+        preview_details.addWidget(self.export_page_info)
+        preview_details.addStretch(1)
         self.export_zoom_in_button = QPushButton("Zoom in")
         self.export_zoom_in_button.setAccessibleName("Zoom in exporter preview")
-        preview_header.addWidget(self.export_zoom_in_button)
+        preview_details.addWidget(self.export_zoom_in_button)
         self.export_zoom_out_button = QPushButton("Zoom out")
         self.export_zoom_out_button.setAccessibleName("Zoom out exporter preview")
-        preview_header.addWidget(self.export_zoom_out_button)
+        preview_details.addWidget(self.export_zoom_out_button)
         self.export_zoom_reset_button = QPushButton("Reset zoom")
         self.export_zoom_reset_button.setAccessibleName(
             "Reset exporter preview zoom"
         )
-        preview_header.addWidget(self.export_zoom_reset_button)
-        preview_layout.addLayout(preview_header)
+        preview_details.addWidget(self.export_zoom_reset_button)
+        preview_layout.addLayout(preview_details)
         self.export_canvas = PreviewCanvas(self, preview_panel, interactive=False)
         self.export_zoom_in_button.clicked.connect(self.export_canvas.zoom_in)
         self.export_zoom_out_button.clicked.connect(self.export_canvas.zoom_out)
@@ -147,11 +151,11 @@ class TintWorkflowMixin:
         controls_layout.addLayout(preset_row)
 
         self.tint_enable_checkbox = QCheckBox("Apply CMYK tint to exported PDF")
-        self.tint_enable_checkbox.setChecked(False)
+        self.tint_enable_checkbox.setChecked(True)
         self.tint_enable_checkbox.toggled.connect(self._set_tint_enabled)
         controls_layout.addWidget(self.tint_enable_checkbox)
 
-        sliders = QWidget()
+        sliders = QWidget(objectName="ExportTintSliders")
         form = QFormLayout(sliders)
         form.setContentsMargins(0, 0, 0, 0)
         form.setVerticalSpacing(9)
@@ -172,6 +176,7 @@ class TintWorkflowMixin:
             row.addWidget(slider, 1)
             row.addWidget(value_label)
             row.addWidget(increment)
+            slider.setObjectName("ExportTintSlider")
             form.addRow("{} (%)".format(name), row)
             self.tint_sliders[name] = slider
             self.tint_value_labels[name] = value_label
@@ -201,22 +206,23 @@ class TintWorkflowMixin:
         controls_layout.addLayout(reset_row)
 
         self.tint_print_values_checkbox = QCheckBox("Print slider values at page bottom")
-        self.tint_print_values_checkbox.setChecked(True)
+        self.tint_print_values_checkbox.setChecked(False)
         self.tint_print_values_checkbox.toggled.connect(self.schedule_redraw)
         controls_layout.addWidget(self.tint_print_values_checkbox)
 
         self.export_button = QPushButton("Export PDF")
-        self.export_button.setObjectName("PrimaryButton")
+        self.export_button.setObjectName("AccentButton")
         self.export_button.clicked.connect(self.export_pdf)
         controls_layout.addWidget(self.export_button, alignment=Qt.AlignmentFlag.AlignLeft)
-        self.export_status = self._status_label(self.tint_preset_warning or "", "Exporter")
-        controls_layout.addWidget(self.export_status)
+        self.export_status = self._status_label(
+            self.tint_preset_warning or "", "Exporter", display=False
+        )
         controls_layout.addStretch(1)
         controls_scroll.setWidget(controls)
         workspace.addWidget(controls_scroll)
         workspace.setStretchFactor(0, 3)
         workspace.setStretchFactor(1, 2)
-        workspace.setSizes([720, 420])
+        workspace.setSizes([900, 390])
         layout.addWidget(workspace, 1)
         self.tint_preset_combo.currentTextChanged.connect(self.load_tint_preset)
         self.tint_delete_preset_button.setEnabled(len(self.tint_presets) > 1)

@@ -70,6 +70,7 @@ class ProxLocalApp(
         self._restore_ui_state()
         self.redraw()
         self._saved_project_data = copy.deepcopy(self.project_data())
+        self._update_header_project_state()
         self._install_shortcuts()
         self.setAcceptDrops(True)
 

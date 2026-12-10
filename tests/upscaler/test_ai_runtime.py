@@ -17,8 +17,10 @@ from prox_local_core.upscaler.cpu_runtime import (
     OperationCancelled,
     REAL_CUGAN_FILES,
     SPANDREL_WEIGHTS,
+    TORCH_VERSION,
     WEIGHTS,
     _extract_realcugan_bundle,
+    runtime_directory,
     upscale_with_real_cugan,
 )
 from prox_local_core.upscaler.image_engine import (
@@ -115,6 +117,22 @@ class FakeRealCUGANProcess:
 
 
 class AIUpscaleTests(unittest.TestCase):
+    def test_runtime_directory_ignores_legacy_cardsharp_install(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            legacy = root / "CardSharp" / "ai" / f"torch-cpu-{TORCH_VERSION}"
+            (legacy / "runtime.ready").parent.mkdir(parents=True)
+            (legacy / "runtime.ready").touch()
+            legacy_python = legacy / "venv" / "Scripts" / "python.exe"
+            legacy_python.parent.mkdir(parents=True)
+            legacy_python.touch()
+
+            with patch.dict(os.environ, {"LOCALAPPDATA": str(root)}):
+                self.assertEqual(
+                    runtime_directory(),
+                    root / "ProxLocal" / "ai" / f"torch-cpu-{TORCH_VERSION}",
+                )
+
     def _create_runtime(self, root: Path) -> None:
         (root / "runtime.ready").write_text(
             "backend=cpu\nspandrel=0.4.2\n",

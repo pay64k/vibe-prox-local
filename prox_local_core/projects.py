@@ -47,6 +47,7 @@ class ProjectMixin:
         self.refresh_cards()
         self.apply_theme()
         self._saved_project_data = copy.deepcopy(self.project_data())
+        self._update_header_project_state()
         self.status.setText("New project")
 
     def open_project(self):
@@ -148,6 +149,7 @@ class ProjectMixin:
             else:
                 self._sync_decklist_from_arranger()
                 self._saved_project_data = copy.deepcopy(self.project_data())
+            self._update_header_project_state()
             if missing:
                 QMessageBox.warning(
                     self,
@@ -228,6 +230,7 @@ class ProjectMixin:
                 json.dump(data, file, indent=2)
             self.project_path = path
             self._saved_project_data = copy.deepcopy(data)
+            self._update_header_project_state()
             self.status.setText("Project saved")
             return True
         except (OSError, ValueError) as error:

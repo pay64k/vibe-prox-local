@@ -42,13 +42,21 @@ class ThemeMixin:
                 border-radius: 12px;
             }}
             QFrame#Panel {{ background: {panel}; border-radius: 9px; }}
+            QWidget#ProjectControls {{
+                background: {surface};
+                border-radius: 8px;
+            }}
+            QWidget#ExportTintSliders {{ background: {surface}; }}
             QFrame#LibraryDetails {{ background: transparent; border: 0; }}
             QLabel#BrandMark {{
-                color: {accent_text}; background: {accent};
-                border-radius: 9px; font-size: 12pt; font-weight: 800;
-                padding: 9px 11px;
+                background: transparent; padding: 0;
             }}
             QLabel#Brand {{ background: transparent; font-size: 13pt; font-weight: 750; }}
+            QWidget#HeaderUtilities {{ background: transparent; }}
+            QLabel#HeaderProjectName {{ color: {text}; font-weight: 700; }}
+            QLabel#ProjectDirtyIndicator {{
+                color: {primary_hover}; font-size: 8pt; font-weight: 700;
+            }}
             QLabel#Eyebrow {{
                 color: {muted}; background: transparent; font-size: 8pt; font-weight: 700;
                 letter-spacing: 1px;
@@ -67,20 +75,54 @@ class ThemeMixin:
                 border: 1px solid {line}; border-radius: 8px;
             }}
             QPushButton {{
-                color: {text}; background: {soft}; border: 1px solid {line};
-                border-radius: 7px; padding: 8px 12px; font-weight: 600;
+                color: {text}; background: {soft};
+                border-top: 1px solid #3b4858;
+                border-left: 1px solid #3b4858;
+                border-right: 1px solid #171e27;
+                border-bottom: 1px solid #171e27;
+                border-radius: 11px; padding: 8px 12px; font-weight: 600;
             }}
-            QPushButton:hover {{ background: {line}; }}
-            QPushButton:pressed {{ background: {accent}; color: {accent_text}; }}
+            QPushButton:hover {{
+                background: {line};
+                border-top-color: #4b596a; border-left-color: #4b596a;
+                border-right-color: #202833; border-bottom-color: #202833;
+            }}
             QPushButton#PrimaryButton {{
-                color: #17111a; background: {primary}; border: 0;
+                color: #17111a;
+                background: qlineargradient(
+                    x1: 0, y1: 0, x2: 1, y2: 1,
+                    stop: 0 #ff9bdd, stop: 0.48 {primary}, stop: 1 #d84ca8
+                );
+                border-top: 1px solid #ffa7df; border-left: 1px solid #ffa7df;
+                border-right: 1px solid #ad3f86; border-bottom: 1px solid #ad3f86;
                 padding: 9px 14px; font-weight: 750;
             }}
-            QPushButton#PrimaryButton:hover {{ background: {primary_hover}; }}
-            QPushButton#AccentButton {{
-                color: {accent_text}; background: {accent}; border: 0;
+            QPushButton#PrimaryButton:hover {{
+                background: qlineargradient(
+                    x1: 0, y1: 0, x2: 1, y2: 1,
+                    stop: 0 #ffc1e9, stop: 0.48 {primary_hover}, stop: 1 #e55caf
+                );
+                border-top-color: #ffd0ed; border-left-color: #ffd0ed;
+                border-right-color: #c14a95; border-bottom-color: #c14a95;
             }}
-            QPushButton#AccentButton:hover {{ background: {accent_hover}; }}
+            QPushButton#AccentButton {{
+                color: {accent_text};
+                background: qlineargradient(
+                    x1: 0, y1: 0, x2: 1, y2: 1,
+                    stop: 0 #b5afff, stop: 0.48 {accent}, stop: 1 #5e57b8
+                );
+                border-top: 1px solid #b5afff; border-left: 1px solid #b5afff;
+                border-right: 1px solid #5e57b8; border-bottom: 1px solid #5e57b8;
+            }}
+            QPushButton#AccentButton:hover {{
+                background: qlineargradient(
+                    x1: 0, y1: 0, x2: 1, y2: 1,
+                    stop: 0 #d3ceff, stop: 0.48 {accent_hover}, stop: 1 #7169ce
+                );
+                border-top-color: #d3ceff; border-left-color: #d3ceff;
+                border-right-color: #7169ce; border-bottom-color: #7169ce;
+            }}
+            QPushButton#LibraryPreviewArrowButton {{ font-weight: 800; }}
             QTabWidget::pane {{
                 border: 0; border-radius: 8px; top: 0;
                 background: {panel};
@@ -105,18 +147,48 @@ class ThemeMixin:
                 color: {text}; background: {panel}; font-weight: 700;
                 border: 0;
             }}
-            QTabBar#WorkflowTabBar {{ background: transparent; }}
-            QTabBar#WorkflowTabBar::tab {{
-                color: {text}; background: #3b2b3a; border: 1px solid #60435a;
-                border-radius: 7px; padding: 6px 10px; margin: 0 3px 0 0;
+            QTabBar#WorkflowTabBar {{
+                background: transparent; padding: 3px 0;
             }}
-            QTabBar#WorkflowTabBar::tab:hover {{ background: #53374e; }}
+            QTabBar#WorkflowTabBar::tab {{
+                color: {muted};
+                background: qlineargradient(
+                    x1: 0, y1: 0, x2: 1, y2: 1,
+                    stop: 0 #1c242e, stop: 1 #131820
+                );
+                border-top: 1px solid #11161d;
+                border-left: 1px solid #11161d;
+                border-right: 1px solid #303a47;
+                border-bottom: 1px solid #303a47;
+                border-radius: 13px; padding: 7px 13px;
+                margin: 4px 4px 1px 0;
+            }}
+            QTabBar#WorkflowTabBar::tab:hover {{
+                color: {text};
+                background: qlineargradient(
+                    x1: 0, y1: 0, x2: 1, y2: 1,
+                    stop: 0 #242e3a, stop: 1 #171e27
+                );
+            }}
             QTabBar#WorkflowTabBar::tab:selected {{
-                color: #17111a; background: {primary}; border-color: {primary};
-                font-weight: 700;
+                color: {accent_text};
+                background: qlineargradient(
+                    x1: 0, y1: 0, x2: 1, y2: 1,
+                    stop: 0 #b5afff, stop: 0.48 {accent}, stop: 1 #5e57b8
+                );
+                border-top: 1px solid #b5afff;
+                border-left: 1px solid #b5afff;
+                border-right: 1px solid #5e57b8;
+                border-bottom: 1px solid #5e57b8;
+                font-weight: 700; margin: 1px 4px 4px 0;
             }}
             QTabBar#WorkflowTabBar::tab:selected:hover {{
-                background: {primary_hover}; border-color: {primary_hover};
+                background: qlineargradient(
+                    x1: 0, y1: 0, x2: 1, y2: 1,
+                    stop: 0 #d3ceff, stop: 0.48 {accent_hover}, stop: 1 #7169ce
+                );
+                border-top-color: #d3ceff; border-left-color: #d3ceff;
+                border-right-color: #7169ce; border-bottom-color: #7169ce;
             }}
             QLineEdit, QTextEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
                 color: {text}; background: {panel}; border: 1px solid {line};
@@ -125,6 +197,10 @@ class ThemeMixin:
             }}
             QLineEdit, QTextEdit, QPlainTextEdit {{
                 selection-background-color: {accent}; selection-color: {accent_text};
+            }}
+            QPlainTextEdit#LimitlessDecklist {{
+                color: {text}; background: {panel}; border: 1px solid {line};
+                border-radius: 6px; padding: 7px 8px;
             }}
             QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
                 border: 1px solid {accent};
@@ -167,6 +243,10 @@ class ThemeMixin:
             QSlider::groove:horizontal {{
                 background: {soft}; height: 6px; border-radius: 3px;
             }}
+            QSlider#ExportTintSlider::groove:horizontal {{
+                background: {canvas}; height: 6px; border-radius: 3px;
+            }}
+            QSlider#ExportTintSlider {{ background: transparent; }}
             QSlider::handle:horizontal {{
                 background: {accent}; border: 0; width: 14px; margin: -5px 0;
                 border-radius: 7px;
@@ -179,7 +259,9 @@ class ThemeMixin:
                 padding: 5px; border-radius: 7px;
             }}
             QMenu::item {{ padding: 7px 24px; border-radius: 4px; }}
-            QMenu::item:selected {{ color: {text}; background: {panel}; }}
+            QMenu::item:selected {{
+                color: {accent_text}; background: {accent};
+            }}
             QScrollBar:vertical {{
                 background: transparent; width: 10px; margin: 2px;
             }}

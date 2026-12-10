@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -7,8 +8,15 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from prox_local_core.upscaler.card_library import CardLibrary, load_library_root, save_library_root
+from prox_local_core.upscaler.card_library import (
+    CardLibrary,
+    load_default_upscale_engine,
+    load_library_root,
+    save_default_upscale_engine,
+    save_library_root,
+)
 from prox_local_core.upscaler.decklist import DeckCard
+from prox_local_core.upscaler.image_engine import Engine
 
 
 def png_bytes() -> bytes:
@@ -179,9 +187,33 @@ class CardLibraryTests(unittest.TestCase):
             root = Path(directory) / "Cards"
 
             self.assertIsNone(load_library_root(config))
+            self.assertEqual(load_default_upscale_engine(config), Engine.AI_GENERAL)
             save_library_root(root, config)
+            save_default_upscale_engine(Engine.AI_ULTRASHARP, config)
 
             self.assertEqual(load_library_root(config), root)
+            self.assertEqual(
+                load_default_upscale_engine(config), Engine.AI_ULTRASHARP
+            )
+            save_library_root(root / "Updated", config)
+            self.assertEqual(
+                load_default_upscale_engine(config), Engine.AI_ULTRASHARP
+            )
+
+    def test_library_root_ignores_legacy_cardsharp_config(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            local_app_data = Path(directory)
+            legacy_config = local_app_data / "CardSharp" / "library.json"
+            legacy_config.parent.mkdir()
+            legacy_config.write_text(
+                json.dumps({"library_root": str(local_app_data / "Legacy Cards")}),
+                encoding="utf-8",
+            )
+
+            with patch.dict(os.environ, {"LOCALAPPDATA": str(local_app_data)}):
+                self.assertIsNone(load_library_root())
+
+            self.assertTrue(legacy_config.is_file())
 
 
 if __name__ == "__main__":

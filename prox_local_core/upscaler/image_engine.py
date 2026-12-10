@@ -64,6 +64,10 @@ SPANDREL_OUTPUT_VARIANTS = {
 }
 
 
+def output_variant_for_engine(engine: Engine) -> str | None:
+    return REAL_CUGAN_OUTPUT_VARIANTS.get(engine) or SPANDREL_OUTPUT_VARIANTS.get(engine)
+
+
 def scale_factor_for_engine(engine: Engine) -> int:
     if engine in REAL_CUGAN_MODELS:
         return REAL_CUGAN_MODELS[engine][0]
