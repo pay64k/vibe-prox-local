@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 import prox_local
 from prox_local import Card, ProxLocalApp
 from prox_local_core.upscaler.card_library import load_default_upscale_engine
+from prox_local_core.upscaler.decklist import DeckCard
 from prox_local_core.upscaler.image_engine import (
     Engine,
     UPSCALE_ENGINE_METADATA_KEY,
@@ -217,6 +218,34 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(restarted.default_upscale_engine, Engine.AI_ULTRASHARP)
         self.assertEqual(restarted.card_library.root, new_root.resolve())
         restarted.close()
+
+    def test_energy_variant_dropdown_maps_decklist_cards(self):
+        self.assertEqual(self.window.energy_variant_combo.currentData(), "HS")
+        entries = self.window._parse_arranger_decklist(
+            "2 Basic Grass Energy SVE 1\n"
+            "1 Basic Darkness Energy SVE 7\n"
+            "1 Special Darkness Energy PRE 15\n"
+        )
+
+        self.assertEqual(
+            [
+                (entry["value"], entry["quantity"])
+                for entry in entries
+            ],
+            [
+                (DeckCard(2, "Grass Energy", "HS", "115"), 2),
+                (DeckCard(1, "Darkness Energy", "HS", "121"), 1),
+                (DeckCard(1, "Special Darkness Energy", "PRE", "15"), 1),
+            ],
+        )
+        self.window.energy_variant_combo.setCurrentIndex(0)
+        unmodified = self.window._parse_arranger_decklist(
+            "2 Basic Grass Energy SVE 1"
+        )
+        self.assertEqual(
+            unmodified[0]["value"],
+            DeckCard(2, "Basic Grass Energy", "SVE", "1"),
+        )
 
     def test_welcome_tutorial_and_workflow_navigation(self):
         QTimer.singleShot(

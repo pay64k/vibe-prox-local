@@ -12,6 +12,18 @@ _CARD_LINE = re.compile(
 )
 _SECTION_LINE = re.compile(r"^[^:]+:\s*\d+\s*$")
 _SET_CODE_ALIASES = {"PR-SV": "SVP"}
+BASIC_ENERGY_VARIANTS = {
+    "HS": {
+        "grass": "115",
+        "fire": "116",
+        "water": "117",
+        "lightning": "118",
+        "psychic": "119",
+        "fighting": "120",
+        "darkness": "121",
+        "metal": "122",
+    },
+}
 
 
 def normalize_set_code(set_code: str) -> str:
@@ -37,6 +49,28 @@ class DeckCard:
     @property
     def display_name(self) -> str:
         return f"{self.name} ({self.set_code} {self.number})"
+
+
+def basic_energy_variant(card: DeckCard, set_code: str | None) -> DeckCard:
+    """Return the selected set printing for a basic Energy card, if recognized."""
+    if not set_code:
+        return card
+    energy_numbers = BASIC_ENERGY_VARIANTS.get(set_code.upper())
+    if energy_numbers is None:
+        return card
+    normalized_name = " ".join(card.name.casefold().split())
+    for energy_type, number in energy_numbers.items():
+        if normalized_name in (
+            f"{energy_type} energy",
+            f"basic {energy_type} energy",
+        ):
+            return DeckCard(
+                card.quantity,
+                f"{energy_type.title()} Energy",
+                set_code.upper(),
+                number,
+            )
+    return card
 
 
 def parse_decklist(text: str) -> list[DeckCard]:

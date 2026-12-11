@@ -9,6 +9,7 @@ from PIL import Image, ImageOps
 from PySide6.QtCore import QItemSelectionModel, QSignalBlocker, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
+    QComboBox,
     QFileDialog,
     QFormLayout,
     QFrame,
@@ -40,7 +41,12 @@ from .upscaler.card_library import (
     load_library_root,
     save_library_root,
 )
-from .upscaler.decklist import DeckCard, DeckListError, parse_decklist
+from .upscaler.decklist import (
+    DeckCard,
+    DeckListError,
+    basic_energy_variant,
+    parse_decklist,
+)
 from .upscaler.image_engine import SUPPORTED_SUFFIXES, UPSCALE_ENGINE_METADATA_KEY
 from .upscaler.limitless_import import CardImageFetchError
 
@@ -216,6 +222,17 @@ class LibraryWorkflowMixin:
         self.limitless_fetch_button.setObjectName("AccentButton")
         self.limitless_fetch_button.clicked.connect(self.start_limitless_import)
         decklist_layout.addWidget(self.limitless_fetch_button)
+        decklist_layout.addWidget(QLabel("Basic Energy printing"))
+        self.energy_variant_combo = QComboBox()
+        self.energy_variant_combo.addItem("Use decklist version", None)
+        self.energy_variant_combo.addItem(
+            "HeartGold & SoulSilver (HS)", "HS"
+        )
+        self.energy_variant_combo.setCurrentIndex(1)
+        self.energy_variant_combo.currentIndexChanged.connect(
+            self._energy_variant_selection_changed
+        )
+        decklist_layout.addWidget(self.energy_variant_combo)
         self.limitless_cancel_button = QPushButton("Cancel fetch")
         self.limitless_cancel_button.setEnabled(False)
         self.limitless_cancel_button.clicked.connect(self.cancel_limitless_import)
@@ -867,6 +884,10 @@ class LibraryWorkflowMixin:
         self.send_deck_upscale_button.setEnabled(False)
         self._decklist_sync_timer.start()
 
+    def _energy_variant_selection_changed(self, _index):
+        if self.library_decklist_editor.toPlainText().strip():
+            self._queue_decklist_sync()
+
     @staticmethod
     def _merge_decklist_entry(entries, positions, kind, key, value, quantity, line_number):
         if not 1 <= quantity <= MAX_CARD_COPIES:
@@ -965,6 +986,9 @@ class LibraryWorkflowMixin:
                 continue
 
             card = parse_decklist(line)[0]
+            card = basic_energy_variant(
+                card, self.energy_variant_combo.currentData()
+            )
             key = ("limitless", card.key)
             self._merge_decklist_entry(
                 entries,
