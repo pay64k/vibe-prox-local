@@ -286,6 +286,109 @@ class DesktopAppTests(unittest.TestCase):
             ],
         )
 
+    def test_arranger_decklist_refresh_renders_preview_on_worker(self):
+        card = self.make_card("async-decklist-preview.png")
+        main_thread = threading.get_ident()
+        render_threads = []
+        from prox_local_core import preview
+
+        render_page = preview.render_page
+
+        def track_render_thread(*args, **kwargs):
+            render_threads.append(threading.get_ident())
+            return render_page(*args, **kwargs)
+
+        with patch(
+            "prox_local_core.preview.render_page",
+            side_effect=track_render_thread,
+        ):
+            self.window._apply_decklist_entries(
+                [(Path(card.path), 1, None)],
+                record_undo=False,
+            )
+            self.wait_until(lambda: bool(render_threads))
+            self.wait_until(
+                lambda: not self.window._preview_pending
+                and self.window._preview_job_queue.unfinished_tasks == 0
+            )
+
+        self.assertNotEqual(render_threads[0], main_thread)
+
+    def test_hidden_library_grid_refresh_waits_until_library_tab(self):
+        original = (
+            self.window.card_library.root
+            / "Limitless"
+            / "originals"
+            / "Duskull-PRE-35.png"
+        )
+        original.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (500, 700), "red").save(original)
+        self.window.workflow_tabs.setCurrentIndex(2)
+        self.window._decklist_sync_record_undo = False
+        self.window._decklist_sync_pending = False
+        self.window._decklist_sync_superseded = False
+        self.window._library_import_active = True
+
+        with patch.object(
+            self.window,
+            "_refresh_library_grid",
+            wraps=self.window._refresh_library_grid,
+        ) as refresh_grid:
+            self.window.finish_limitless_import(
+                (
+                    (
+                        (original, 1, DeckCard(1, "Duskull", "PRE", "35")),
+                    ),
+                    (),
+                    False,
+                )
+            )
+
+            refresh_grid.assert_not_called()
+            self.assertTrue(self.window._library_grid_needs_refresh)
+            self.window.workflow_tabs.setCurrentIndex(0)
+
+            refresh_grid.assert_called_once()
+
+        self.assertFalse(self.window._library_grid_needs_refresh)
+        self.assertEqual(self.window.library_grid.count(), 1)
+
+    def test_existing_library_images_do_not_trigger_grid_refresh(self):
+        original = (
+            self.window.card_library.root
+            / "Limitless"
+            / "originals"
+            / "Duskull-PRE-35.png"
+        )
+        original.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (500, 700), "red").save(original)
+        self.window._refresh_library_grid(original)
+        self.window.workflow_tabs.setCurrentIndex(2)
+        self.window._decklist_sync_record_undo = False
+        self.window._decklist_sync_pending = False
+        self.window._decklist_sync_superseded = False
+        self.window._library_import_active = True
+
+        with patch.object(
+            self.window,
+            "_refresh_library_grid",
+            wraps=self.window._refresh_library_grid,
+        ) as refresh_grid:
+            self.window.finish_limitless_import(
+                (
+                    (
+                        (original, 1, DeckCard(1, "Duskull", "PRE", "35")),
+                    ),
+                    (),
+                    False,
+                )
+            )
+
+            refresh_grid.assert_not_called()
+
+        self.assertFalse(self.window._library_grid_needs_refresh)
+        self.assertEqual(self.window.library_grid.count(), 1)
+
     def test_welcome_tutorial_and_workflow_navigation(self):
         QTimer.singleShot(
             0, lambda: self.window.welcome_decklist_button.click()

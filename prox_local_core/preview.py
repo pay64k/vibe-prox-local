@@ -592,7 +592,7 @@ class PreviewMixin:
         except (ValueError, TypeError) as error:
             self.status.setText(str(error))
 
-    def redraw(self):
+    def redraw(self, defer_render=False):
         if not hasattr(self, "canvas"):
             return
         try:
@@ -652,7 +652,11 @@ class PreviewMixin:
                 self._preview_current_key = page_cache_key
             preview = self._preview_page_cache.get(page_cache_key)
             if preview is None:
-                render_inline = self.page_index == 0 and render_scale == 1.0
+                render_inline = (
+                    self.page_index == 0
+                    and render_scale == 1.0
+                    and not defer_render
+                )
                 if render_inline:
                     preview = render_page(
                         settings,

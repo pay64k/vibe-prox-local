@@ -192,6 +192,7 @@ class LibraryWorkflowMixin:
         self._decklist_sync_pending = False
         self._decklist_sync_pending_record_undo = True
         self._limitless_cards_by_path = {}
+        self._library_grid_needs_refresh = False
 
     def _build_limitless_panel(self):
         project_panel = QFrame(objectName="Sidebar")
@@ -427,6 +428,7 @@ class LibraryWorkflowMixin:
     def _refresh_library_grid(self, select_path=None):
         if not hasattr(self, "library_grid"):
             return
+        self._library_grid_needs_refresh = False
         paths = self._library_paths()
         self.library_grid.clear()
         selected_row = None
@@ -889,7 +891,11 @@ class LibraryWorkflowMixin:
 
     def _energy_variant_selection_changed(self, _index):
         if self.library_decklist_editor.toPlainText().strip():
-            self._queue_decklist_sync()
+            self.sync_decklist_to_arranger()
+
+    def _library_workflow_tab_changed(self, index):
+        if index == 0 and self._library_grid_needs_refresh:
+            self._refresh_library_grid()
 
     @staticmethod
     def _merge_decklist_entry(entries, positions, kind, key, value, quantity, line_number):
@@ -1095,7 +1101,7 @@ class LibraryWorkflowMixin:
                 self.snapshot()
             self.cards = cards
             self.page_index = 0
-            self.refresh_cards()
+            self.refresh_cards(defer_preview=True)
         else:
             self._sync_decklist_from_arranger()
 
@@ -1240,7 +1246,25 @@ class LibraryWorkflowMixin:
                 self._limitless_cards_by_path[
                     os.path.normcase(os.path.abspath(path))
                 ] = DeckCard(1, deck_card.name, deck_card.set_code, deck_card.number)
-        self._refresh_library_grid(saved[-1][0] if saved else None)
+        grid_paths = set()
+        if hasattr(self, "library_grid") and not self._library_grid_needs_refresh:
+            grid_paths = {
+                os.path.normcase(
+                    os.path.abspath(
+                        self.library_grid.item(index).data(Qt.ItemDataRole.UserRole)
+                    )
+                )
+                for index in range(self.library_grid.count())
+            }
+        grid_needs_refresh = self._library_grid_needs_refresh or any(
+            os.path.normcase(os.path.abspath(path)) not in grid_paths
+            for path, _quantity in saved
+        )
+        if grid_needs_refresh:
+            if self.workflow_tabs.currentIndex() == 0:
+                self._refresh_library_grid(saved[-1][0] if saved else None)
+            else:
+                self._library_grid_needs_refresh = True
         if self._decklist_sync_superseded:
             self._decklist_sync_superseded = False
             self.limitless_status.setText(

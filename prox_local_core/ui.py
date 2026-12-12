@@ -211,6 +211,9 @@ class UIMixin:
             )
         self.workflow_tab_bar.currentChanged.connect(self.workflow_tabs.setCurrentIndex)
         self.workflow_tabs.currentChanged.connect(self.workflow_tab_bar.setCurrentIndex)
+        self.workflow_tabs.currentChanged.connect(
+            self._library_workflow_tab_changed
+        )
         self._syncing_preview_splitters = False
         self._preview_splitter_sizes = [900, 390]
         self.arranger_splitter.splitterMoved.connect(

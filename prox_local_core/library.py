@@ -119,7 +119,7 @@ class CardLibraryMixin:
             for copy_number in range(1, card.count + 1)
         ]
 
-    def refresh_cards(self):
+    def refresh_cards(self, defer_preview=False):
         selection = self.selected_index()
         self.card_tree.setRowCount(0)
         for index, card in enumerate(self.cards):
@@ -157,7 +157,7 @@ class CardLibraryMixin:
             target = min(selection if selection is not None else 0, len(self.cards) - 1)
             self.card_tree.selectRow(target)
             self.card_tree.scrollToItem(self.card_tree.item(target, 0))
-        self.redraw()
+        self.redraw(defer_render=defer_preview)
         self._sync_decklist_from_arranger()
         self._update_header_project_state()
 
