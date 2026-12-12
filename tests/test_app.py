@@ -246,6 +246,45 @@ class DesktopAppTests(unittest.TestCase):
             unmodified[0]["value"],
             DeckCard(2, "Basic Grass Energy", "SVE", "1"),
         )
+        self.window.energy_variant_combo.setCurrentIndex(
+            self.window.energy_variant_combo.findData("Full Bling")
+        )
+        full_bling = self.window._parse_arranger_decklist(
+            "1 Basic Grass Energy SVE 1\n1 Basic Water Energy SVE 2"
+        )
+        self.assertEqual(
+            [entry["value"] for entry in full_bling],
+            [
+                DeckCard(1, "Grass Energy", "FST", "283"),
+                DeckCard(1, "Water Energy", "CRE", "231"),
+            ],
+        )
+        self.window.energy_variant_combo.setCurrentIndex(
+            self.window.energy_variant_combo.findData("Mega Evolution")
+        )
+        mega_evolution = self.window._parse_arranger_decklist(
+            "1 Basic Grass Energy SVE 1\n1 Basic Metal Energy SVE 8"
+        )
+        self.assertEqual(
+            [entry["value"] for entry in mega_evolution],
+            [
+                DeckCard(1, "Grass Energy", "MEE", "1"),
+                DeckCard(1, "Metal Energy", "MEE", "8"),
+            ],
+        )
+        self.window.energy_variant_combo.setCurrentIndex(
+            self.window.energy_variant_combo.findData("SVE")
+        )
+        scarlet_violet = self.window._parse_arranger_decklist(
+            "1 Basic Fire Energy MEE 2\n1 Basic Metal Energy MEE 8"
+        )
+        self.assertEqual(
+            [entry["value"] for entry in scarlet_violet],
+            [
+                DeckCard(1, "Fire Energy", "SVE", "10"),
+                DeckCard(1, "Metal Energy", "SVE", "16"),
+            ],
+        )
 
     def test_welcome_tutorial_and_workflow_navigation(self):
         QTimer.singleShot(

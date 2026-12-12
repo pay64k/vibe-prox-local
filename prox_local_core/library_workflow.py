@@ -228,6 +228,9 @@ class LibraryWorkflowMixin:
         self.energy_variant_combo.addItem(
             "HeartGold & SoulSilver (HS)", "HS"
         )
+        self.energy_variant_combo.addItem("Full Bling", "Full Bling")
+        self.energy_variant_combo.addItem("Mega Evolution (MEE)", "Mega Evolution")
+        self.energy_variant_combo.addItem("Scarlet & Violet (SVE)", "SVE")
         self.energy_variant_combo.setCurrentIndex(1)
         self.energy_variant_combo.currentIndexChanged.connect(
             self._energy_variant_selection_changed

@@ -14,14 +14,44 @@ _SECTION_LINE = re.compile(r"^[^:]+:\s*\d+\s*$")
 _SET_CODE_ALIASES = {"PR-SV": "SVP"}
 BASIC_ENERGY_VARIANTS = {
     "HS": {
-        "grass": "115",
-        "fire": "116",
-        "water": "117",
-        "lightning": "118",
-        "psychic": "119",
-        "fighting": "120",
-        "darkness": "121",
-        "metal": "122",
+        "grass": ("HS", "115"),
+        "fire": ("HS", "116"),
+        "water": ("HS", "117"),
+        "lightning": ("HS", "118"),
+        "psychic": ("HS", "119"),
+        "fighting": ("HS", "120"),
+        "darkness": ("HS", "121"),
+        "metal": ("HS", "122"),
+    },
+    "Full Bling": {
+        "grass": ("FST", "283"),
+        "fire": ("FST", "284"),
+        "water": ("CRE", "231"),
+        "lightning": ("EVS", "235"),
+        "psychic": ("CRE", "232"),
+        "fighting": ("CRE", "233"),
+        "darkness": ("EVS", "236"),
+        "metal": ("EVS", "237"),
+    },
+    "Mega Evolution": {
+        "grass": ("MEE", "1"),
+        "fire": ("MEE", "2"),
+        "water": ("MEE", "3"),
+        "lightning": ("MEE", "4"),
+        "psychic": ("MEE", "5"),
+        "fighting": ("MEE", "6"),
+        "darkness": ("MEE", "7"),
+        "metal": ("MEE", "8"),
+    },
+    "SVE": {
+        "grass": ("SVE", "9"),
+        "fire": ("SVE", "10"),
+        "water": ("SVE", "11"),
+        "lightning": ("SVE", "12"),
+        "psychic": ("SVE", "13"),
+        "fighting": ("SVE", "14"),
+        "darkness": ("SVE", "15"),
+        "metal": ("SVE", "16"),
     },
 }
 
@@ -51,15 +81,15 @@ class DeckCard:
         return f"{self.name} ({self.set_code} {self.number})"
 
 
-def basic_energy_variant(card: DeckCard, set_code: str | None) -> DeckCard:
-    """Return the selected set printing for a basic Energy card, if recognized."""
-    if not set_code:
+def basic_energy_variant(card: DeckCard, variant: str | None) -> DeckCard:
+    """Return the selected printing for a basic Energy card, if recognized."""
+    if not variant:
         return card
-    energy_numbers = BASIC_ENERGY_VARIANTS.get(set_code.upper())
-    if energy_numbers is None:
+    energy_printings = BASIC_ENERGY_VARIANTS.get(variant)
+    if energy_printings is None:
         return card
     normalized_name = " ".join(card.name.casefold().split())
-    for energy_type, number in energy_numbers.items():
+    for energy_type, (set_code, number) in energy_printings.items():
         if normalized_name in (
             f"{energy_type} energy",
             f"basic {energy_type} energy",
@@ -67,7 +97,7 @@ def basic_energy_variant(card: DeckCard, set_code: str | None) -> DeckCard:
             return DeckCard(
                 card.quantity,
                 f"{energy_type.title()} Energy",
-                set_code.upper(),
+                set_code,
                 number,
             )
     return card
