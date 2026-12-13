@@ -89,11 +89,23 @@ def basic_energy_variant(card: DeckCard, variant: str | None) -> DeckCard:
     if energy_printings is None:
         return card
     normalized_name = " ".join(card.name.casefold().split())
+    energy_name_aliases = {
+        "grass": ("grass", "g"),
+        "fire": ("fire", "r"),
+        "water": ("water", "w"),
+        "lightning": ("lightning", "l"),
+        "psychic": ("psychic", "p"),
+        "fighting": ("fighting", "f"),
+        "darkness": ("darkness", "d"),
+        "metal": ("metal", "m"),
+    }
     for energy_type, (set_code, number) in energy_printings.items():
-        if normalized_name in (
-            f"{energy_type} energy",
-            f"basic {energy_type} energy",
-        ):
+        aliases = energy_name_aliases[energy_type]
+        names = set()
+        for alias in aliases:
+            names.add(f"{alias} energy")
+            names.add(f"basic {alias} energy")
+        if normalized_name in names:
             return DeckCard(
                 card.quantity,
                 f"{energy_type.title()} Energy",

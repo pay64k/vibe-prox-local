@@ -102,6 +102,14 @@ class DeckListTests(unittest.TestCase):
 
         self.assertIs(basic_energy_variant(special, "HS"), special)
 
+    def test_basic_energy_variant_mapping_accepts_abbreviated_filename_names(self) -> None:
+        lightning = DeckCard(1, "Basic L Energy", "MEE", "4")
+
+        self.assertEqual(
+            basic_energy_variant(lightning, "HS"),
+            DeckCard(1, "Lightning Energy", "HS", "118"),
+        )
+
     def test_missing_energy_variant_keeps_the_decklist_card(self) -> None:
         card = DeckCard(2, "Basic Grass Energy", "SVE", "1")
 

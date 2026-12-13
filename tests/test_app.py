@@ -288,6 +288,50 @@ class DesktopAppTests(unittest.TestCase):
             ],
         )
 
+    def test_added_basic_energy_files_use_the_selected_variant_and_merge_quantities(self):
+        originals = self.window.card_library.root / "Limitless" / "originals"
+        originals.mkdir(parents=True, exist_ok=True)
+
+        hs_path = originals / "Lightning_Energy_HS_118.png"
+        mee_path = originals / "Basic_L_Energy_MEE_004.png"
+        Image.new("RGB", (500, 700), "red").save(hs_path)
+        Image.new("RGB", (500, 700), "red").save(mee_path)
+
+        hs_card = self.window._deck_card_for_path(hs_path)
+        mee_card = self.window._deck_card_for_path(mee_path)
+        self.assertEqual(hs_card, DeckCard(1, "Lightning Energy", "HS", "118"))
+        self.assertEqual(mee_card, DeckCard(1, "Lightning Energy", "HS", "118"))
+
+        expected = {
+            "Grass": ("115", "1"),
+            "Fire": ("116", "2"),
+            "Water": ("117", "3"),
+            "Lightning": ("118", "4"),
+            "Psychic": ("119", "5"),
+            "Fighting": ("120", "6"),
+            "Darkness": ("121", "7"),
+            "Metal": ("122", "8"),
+        }
+        for name, (hs_number, mee_number) in expected.items():
+            mee_filename = originals / "Basic_{}_Energy_MEE_{}.png".format(
+                name, mee_number.zfill(3)
+            )
+            Image.new("RGB", (500, 700), "red").save(mee_filename)
+            self.assertEqual(
+                self.window._deck_card_for_path(mee_filename),
+                DeckCard(1, "{} Energy".format(name), "HS", hs_number),
+            )
+
+        hs_card_entry = Card(str(hs_path), 2)
+        mee_card_entry = Card(str(mee_path), 1)
+        self.window.cards = [hs_card_entry, mee_card_entry]
+        self.window.refresh_cards()
+
+        self.assertEqual(
+            self.window.library_decklist_editor.toPlainText(),
+            "3 Lightning Energy HS 118",
+        )
+
     def test_arranger_decklist_refresh_renders_preview_on_worker(self):
         card = self.make_card("async-decklist-preview.png")
         main_thread = threading.get_ident()

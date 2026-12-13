@@ -225,7 +225,7 @@ class LibraryWorkflowMixin:
         decklist_layout.addWidget(self.limitless_fetch_button)
         decklist_layout.addWidget(QLabel("Basic Energy printing"))
         self.energy_variant_combo = QComboBox()
-        self.energy_variant_combo.addItem("Use decklist version", None)
+        self.energy_variant_combo.addItem("Do not convert energies", None)
         self.energy_variant_combo.addItem(
             "HeartGold & SoulSilver (HS)", "HS"
         )
@@ -1014,7 +1014,9 @@ class LibraryWorkflowMixin:
         key = os.path.normcase(os.path.abspath(path))
         card = self._limitless_cards_by_path.get(key)
         if card is not None:
-            return card
+            return basic_energy_variant(
+                card, self.energy_variant_combo.currentData()
+            )
         try:
             if self.card_library.category_for_source(Path(path)) != "Limitless":
                 return None
@@ -1026,11 +1028,14 @@ class LibraryWorkflowMixin:
         name = match.group("name").replace("_", " ").strip()
         if not name:
             return None
-        return DeckCard(
+        card = DeckCard(
             1,
             name,
             match.group("set").upper(),
             str(int(match.group("number"))),
+        )
+        return basic_energy_variant(
+            card, self.energy_variant_combo.currentData()
         )
 
     def _sync_decklist_from_arranger(self):
@@ -1046,11 +1051,28 @@ class LibraryWorkflowMixin:
             self._library_import_cancel.set()
         lines = []
         paths = []
+        positions = {}
+        quantities = {}
         for card in self.cards:
             path = Path(card.path)
             paths.append(path)
             deck_card = self._deck_card_for_path(path)
             if deck_card is not None:
+                key = ("limitless", deck_card.key)
+                index = positions.get(key)
+                quantity = quantities.get(key, 0) + card.count
+                if index is not None:
+                    if quantity <= 99:
+                        lines[index] = "{} {} {} {}".format(
+                            quantity,
+                            deck_card.name,
+                            deck_card.set_code,
+                            deck_card.number,
+                        )
+                        quantities[key] = quantity
+                        continue
+                positions[key] = len(lines)
+                quantities[key] = quantity
                 lines.append(
                     "{} {} {} {}".format(
                         card.count,
@@ -1060,6 +1082,19 @@ class LibraryWorkflowMixin:
                     )
                 )
             else:
+                key = ("local", os.path.normcase(os.path.abspath(path)))
+                index = positions.get(key)
+                quantity = quantities.get(key, 0) + card.count
+                if index is not None:
+                    if quantity <= 99:
+                        lines[index] = "@local {} {}".format(
+                            quantity,
+                            json.dumps(os.path.abspath(path)),
+                        )
+                        quantities[key] = quantity
+                        continue
+                positions[key] = len(lines)
+                quantities[key] = quantity
                 lines.append(
                     "@local {} {}".format(
                         card.count,
