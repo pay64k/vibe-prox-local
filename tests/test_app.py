@@ -362,6 +362,43 @@ class DesktopAppTests(unittest.TestCase):
 
         self.assertNotEqual(render_threads[0], main_thread)
 
+    def test_close_waits_for_in_progress_preview_render(self):
+        card = self.make_card("closing-decklist-preview.png")
+        render_started = threading.Event()
+        release_render = threading.Event()
+
+        def blocking_render(*_args, **_kwargs):
+            render_started.set()
+            if not release_render.wait(5):
+                raise TimeoutError("Test preview render was not released.")
+            return Image.new("RGB", (1, 1))
+
+        with patch(
+            "prox_local_core.preview.render_page",
+            side_effect=blocking_render,
+        ):
+            self.window._apply_decklist_entries(
+                [(Path(card.path), 1, None)],
+                record_undo=False,
+            )
+            self.assertTrue(render_started.wait(5))
+
+            releaser = threading.Timer(0.1, release_render.set)
+            releaser.start()
+            try:
+                with patch(
+                    "prox_local_core.projects.QMessageBox.question",
+                    return_value=QMessageBox.StandardButton.Discard,
+                ):
+                    self.window.close()
+            finally:
+                release_render.set()
+                releaser.join()
+
+        self.assertFalse(
+            any(worker.is_alive() for worker in self.window._preview_worker_threads)
+        )
+
     def test_hidden_library_grid_refresh_waits_until_library_tab(self):
         original = (
             self.window.card_library.root

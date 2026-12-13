@@ -595,6 +595,7 @@ class PreviewMixin:
         if self._preview_poll_timer:
             self._preview_poll_timer.stop()
         with self._preview_job_lock:
+            workers = tuple(self._preview_worker_threads)
             while True:
                 try:
                     _priority, _sequence, job = self._preview_job_queue.get_nowait()
@@ -602,6 +603,10 @@ class PreviewMixin:
                     break
                 self._preview_pending.discard(job[0])
                 self._preview_job_queue.task_done()
+        for worker in workers:
+            worker.join()
+        with self._preview_job_lock:
+            self._preview_worker_threads.clear()
 
     def change_page(self, amount):
         try:
