@@ -247,6 +247,7 @@ class LibraryWorkflowMixin:
         self._decklist_sync_pending_record_undo = True
         self._limitless_cards_by_path = {}
         self._library_grid_needs_refresh = False
+        self._energy_variant_explicit_selection = False
 
     def _build_limitless_panel(self):
         project_panel = QFrame(objectName="Sidebar")
@@ -286,7 +287,8 @@ class LibraryWorkflowMixin:
         self.energy_variant_combo.addItem("Full Bling", "Full Bling")
         self.energy_variant_combo.addItem("Mega Evolution (MEE)", "Mega Evolution")
         self.energy_variant_combo.addItem("Scarlet & Violet (SVE)", "SVE")
-        self.energy_variant_combo.setCurrentIndex(0)
+        self.energy_variant_combo.setPlaceholderText("Do not convert energies")
+        self.energy_variant_combo.setCurrentIndex(-1)
         self.energy_variant_combo.currentIndexChanged.connect(
             self._energy_variant_selection_changed
         )
@@ -1176,8 +1178,14 @@ class LibraryWorkflowMixin:
         self._decklist_sync_timer.start()
 
     def _energy_variant_selection_changed(self, _index):
+        self._energy_variant_explicit_selection = True
         if self.library_decklist_editor.toPlainText().strip():
             self.sync_decklist_to_arranger()
+
+    def _basic_energy_variant_selection(self):
+        if self._energy_variant_explicit_selection:
+            return self.energy_variant_combo.currentData()
+        return "HS"
 
     def _library_workflow_tab_changed(self, index):
         if index == 0 and self._library_grid_needs_refresh:
@@ -1282,7 +1290,7 @@ class LibraryWorkflowMixin:
 
             card = parse_decklist(line)[0]
             card = basic_energy_variant(
-                card, self.energy_variant_combo.currentData()
+                card, self._basic_energy_variant_selection()
             )
             key = ("limitless", card.key)
             self._merge_decklist_entry(
@@ -1301,7 +1309,7 @@ class LibraryWorkflowMixin:
         card = self._limitless_cards_by_path.get(key)
         if card is not None:
             return basic_energy_variant(
-                card, self.energy_variant_combo.currentData()
+                card, self._basic_energy_variant_selection()
             )
         try:
             if self.card_library.category_for_source(Path(path)) != "Limitless":
@@ -1321,7 +1329,7 @@ class LibraryWorkflowMixin:
             str(int(match.group("number"))),
         )
         return basic_energy_variant(
-            card, self.energy_variant_combo.currentData()
+            card, self._basic_energy_variant_selection()
         )
 
     def _sync_decklist_from_arranger(self):
