@@ -1,10 +1,9 @@
-import math
 import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from .config import MM_PER_INCH, Card
+from .config import MM_PER_INCH, card_slot, Card
 from .debug_dimensions import draw_debug_dimensions
 
 
@@ -280,11 +279,23 @@ def render_page(settings, layout, page_items, dpi=96, is_preview=False, image_ca
     card_w = round(float(settings["card_width"]) * dpi / MM_PER_INCH)
     card_h = round(float(settings["card_height"]) * dpi / MM_PER_INCH)
     bleed_px = round(layout["bleed"] * dpi / MM_PER_INCH)
-    occupied_cells = {
-        (index // layout["columns"], index % layout["columns"])
+    page_index = layout.get("_page_index", 0)
+    item_slots = [
+        card_slot(
+            settings,
+            page_index * layout["capacity"] + index,
+            index,
+            layout["capacity"],
+        )
         for index in range(len(page_items))
+    ]
+    if len(set(item_slots)) != len(item_slots):
+        raise ValueError("Multiple cards cannot occupy the same sheet slot.")
+    occupied_cells = {
+        divmod(slot, layout["columns"])
+        for slot in item_slots
     }
-    row_count = math.ceil(len(page_items) / layout["columns"]) if page_items else 0
+    row_count = max((row for row, _column in occupied_cells), default=-1) + 1
     preview_images = {}
     preview_failures = {}
     if is_preview:
@@ -296,7 +307,7 @@ def render_page(settings, layout, page_items, dpi=96, is_preview=False, image_ca
         )
     partial_marks = []
     for index, (card, _copy_number) in enumerate(page_items):
-        row, column = divmod(index, layout["columns"])
+        row, column = divmod(item_slots[index], layout["columns"])
         x = round(layout["column_positions"][column] * dpi / MM_PER_INCH) + bleed_px
         y = round(layout["row_positions"][row] * dpi / MM_PER_INCH) + bleed_px
         trim_sides = (
@@ -353,17 +364,12 @@ def render_page(settings, layout, page_items, dpi=96, is_preview=False, image_ca
     if settings["cut_lines"] and row_count:
         mark_width = _cut_mark_width(settings, dpi, is_preview)
         offset = max(1, (mark_width + 1) // 2)
-        start_y = (
-            round(layout["row_positions"][row_count - 1] * dpi / MM_PER_INCH)
-            + bleed_px
-            - offset
-        )
-        last_row_card_count = min(
-            layout["columns"],
-            len(page_items) - (row_count - 1) * layout["columns"],
-        )
+        last_row = row_count - 1
+        start_y = round(layout["row_positions"][last_row] * dpi / MM_PER_INCH) + bleed_px - offset
         draw = ImageDraw.Draw(page)
-        for column_position in layout["column_positions"][last_row_card_count:]:
+        for column, column_position in enumerate(layout["column_positions"]):
+            if (last_row, column) in occupied_cells:
+                continue
             x = round(column_position * dpi / MM_PER_INCH) + bleed_px
             x2 = x + card_w + offset
             draw.line((x2, start_y, x2, page.height - 1), fill="black", width=mark_width)

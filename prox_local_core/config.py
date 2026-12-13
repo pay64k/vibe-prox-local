@@ -48,6 +48,7 @@ DEFAULTS = {
     "all_card_cut_marks": False,
     "sort_by_name": False,
     "debug_mode": False,
+    "card_positions": {},
 }
 
 
@@ -141,3 +142,10 @@ def layout_for(settings, item_count):
         "row_positions": row_positions,
         "bleed": bleed,
     }
+
+
+def card_slot(settings, absolute_index, default_slot, capacity):
+    slot = settings.get("card_positions", {}).get(str(absolute_index), default_slot)
+    if isinstance(slot, bool) or not isinstance(slot, int) or not 0 <= slot < capacity:
+        raise ValueError("Card position must be a valid sheet slot.")
+    return slot

@@ -110,6 +110,7 @@ class DesktopAppTests(unittest.TestCase):
         self.window.vars["debug_mode"].setChecked(True)
         self.window.vars["partial_cut_marks"].setChecked(False)
         self.window.vars["all_card_cut_marks"].setChecked(True)
+        self.window.settings["card_positions"] = {"0": 8}
         self.window.cards = [card]
         self.window.refresh_cards()
         project_path = os.path.join(self.temp_dir.name, "deck.proxlocal.json")
@@ -126,6 +127,7 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(self.window.project_decklist_url.text(), "https://example.com/deck")
         self.assertEqual(self.window.settings["column_offsets"], [0.0, 1.0, 2.0])
         self.assertEqual(self.window.settings["row_offsets"], [0.0, 1.0, 2.0])
+        self.assertEqual(self.window.settings["card_positions"], {"0": 8})
         self.assertTrue(self.window.settings["debug_mode"])
         self.assertFalse(self.window.settings["partial_cut_marks"])
         self.assertTrue(self.window.settings["all_card_cut_marks"])
@@ -1672,7 +1674,7 @@ class DesktopAppTests(unittest.TestCase):
         self.window.undo()
         self.assertEqual(len(self.window.cards), 2)
 
-    def test_preview_drag_reorders_cards(self):
+    def test_preview_drag_swaps_occupied_slots(self):
         first = self.make_card("first.png")
         second = self.make_card("second.png", "blue")
         self.window.cards = [first, second]
@@ -1703,8 +1705,153 @@ class DesktopAppTests(unittest.TestCase):
         )
         self.window.drag_start(*start)
         self.window.drag_end(*target)
-        self.assertIs(self.window.cards[0], second)
-        self.assertIs(self.window.cards[1], first)
+        self.assertEqual(self.window.settings["card_positions"], {"0": 1, "1": 0})
+
+    def test_preview_drag_moves_to_empty_slot_and_reset(self):
+        card = self.make_card("empty-slot-position.png")
+        self.window.cards = [card]
+        self.window.refresh_cards()
+        self.qt_app.processEvents()
+        page_x, page_y, width, height, layout, _ = self.window._preview_geometry
+        start = (
+            page_x
+            + round(
+                (
+                    layout["column_positions"][0]
+                    + layout["bleed"]
+                    + self.window.settings["card_width"] / 2
+                )
+                * width
+                / layout["page_width"]
+            ),
+            page_y
+            + round(
+                (
+                    layout["row_positions"][0]
+                    + layout["bleed"]
+                    + self.window.settings["card_height"] / 2
+                )
+                * height
+                / layout["page_height"]
+            ),
+        )
+        self.assertEqual(layout["capacity"], 9)
+        target_row, target_column = divmod(8, layout["columns"])
+        target = (
+            page_x
+            + round(
+                (
+                    layout["column_positions"][target_column]
+                    + layout["bleed"]
+                    + self.window.settings["card_width"] / 2
+                )
+                * width
+                / layout["page_width"]
+            ),
+            page_y
+            + round(
+                (
+                    layout["row_positions"][target_row]
+                    + layout["bleed"]
+                    + self.window.settings["card_height"] / 2
+                )
+                * height
+                / layout["page_height"]
+            ),
+        )
+        self.window.drag_start(*start)
+        self.window.drag_end(*target)
+        position = self.window.settings["card_positions"].get("0")
+        self.assertEqual(position, 8)
+        self.assertEqual(self.window._item_index_at(*target), 0)
+        preview = self.window.canvas._pixmap.toImage()
+        moved_center = (
+            round(
+                (
+                    layout["column_positions"][target_column]
+                    + layout["bleed"]
+                    + self.window.settings["card_width"] / 2
+                )
+                * preview.width()
+                / layout["page_width"]
+            ),
+            round(
+                (
+                    layout["row_positions"][target_row]
+                    + layout["bleed"]
+                    + self.window.settings["card_height"] / 2
+                )
+                * preview.height()
+                / layout["page_height"]
+            ),
+        )
+        self.assertEqual(preview.pixelColor(*moved_center).name(), "#ff0000")
+        self.assertEqual(
+            any(
+                preview.pixelColor(x, preview.height() - 1).name() == "#000000"
+                for x in range(preview.width())
+            ),
+            True,
+        )
+
+        reset_button = next(
+            (button for button in self.window.findChildren(QPushButton)
+             if button.text() == "Reset all card positions"),
+            None,
+        )
+        self.assertIsNotNone(reset_button)
+        QTest.mouseClick(reset_button, Qt.MouseButton.LeftButton)
+        self.assertEqual(self.window.settings["card_positions"], {})
+        self.window.undo()
+        self.assertEqual(self.window.settings["card_positions"].get("0"), 8)
+
+    def test_adding_card_after_rearranging_avoids_occupied_default_slot(self):
+        first = self.make_card("arranged-first.png")
+        second = self.make_card("arranged-second.png", "blue")
+        self.window.cards = [first, second]
+        self.window.refresh_cards()
+        self.qt_app.processEvents()
+        page_x, page_y, width, height, layout, _ = self.window._preview_geometry
+
+        def slot_center(slot):
+            row, column = divmod(slot, layout["columns"])
+            return (
+                page_x
+                + round(
+                    (
+                        layout["column_positions"][column]
+                        + layout["bleed"]
+                        + self.window.settings["card_width"] / 2
+                    )
+                    * width
+                    / layout["page_width"]
+                ),
+                page_y
+                + round(
+                    (
+                        layout["row_positions"][row]
+                        + layout["bleed"]
+                        + self.window.settings["card_height"] / 2
+                    )
+                    * height
+                    / layout["page_height"]
+                ),
+            )
+
+        self.window.drag_start(*slot_center(0))
+        self.window.drag_end(*slot_center(2))
+        self.assertEqual(self.window.settings["card_positions"], {"0": 2})
+
+        added = self.make_card("new-decklist-card.png", "green")
+        with patch.object(self.window, "default_upscaled_path_for", return_value=None):
+            with patch.object(
+                self.window.card_library, "existing_upscaled_path_for", return_value=None
+            ):
+                self.window._add_paths_to_decklist([added.path])
+
+        self.assertEqual(len(self.window.cards), 3)
+        self.assertEqual(self.window.settings["card_positions"], {"0": 2, "2": 0})
+        self.assertEqual(self.window._item_index_at(*slot_center(2)), 0)
 
     def test_preview_drag_shows_source_and_drop_target_feedback(self):
         first = self.make_card("drag-source.png")
@@ -1763,7 +1910,7 @@ class DesktopAppTests(unittest.TestCase):
             Qt.MouseButton.LeftButton,
             pos=target,
         )
-        self.assertIs(self.window.cards[0], second)
+        self.assertEqual(self.window.settings["card_positions"], {"0": 1, "1": 0})
         self.assertIsNone(self.window.canvas._drag_start_index)
 
     def test_preview_click_selects_card_in_library(self):

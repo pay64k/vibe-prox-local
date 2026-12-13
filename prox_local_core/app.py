@@ -91,7 +91,10 @@ class ProxLocalApp(
             self.shortcuts.append(shortcut)
 
     def snapshot(self):
-        self.history.append(json.dumps({"cards": [asdict(card) for card in self.cards]}))
+        self.history.append(json.dumps({
+            "cards": [asdict(card) for card in self.cards],
+            "card_positions": copy.deepcopy(self.settings.get("card_positions", {})),
+        }))
         if len(self.history) > 40:
             self.history.pop(0)
         self.redo_history.clear()
@@ -99,19 +102,26 @@ class ProxLocalApp(
     def restore_snapshot(self, snapshot):
         data = json.loads(snapshot)
         self.cards = [Card(**item) for item in data["cards"]]
+        self.settings["card_positions"] = copy.deepcopy(data.get("card_positions", {}))
         self.refresh_cards()
         self.redraw()
 
     def undo(self):
         if not self.history:
             return
-        self.redo_history.append(json.dumps({"cards": [asdict(card) for card in self.cards]}))
+        self.redo_history.append(json.dumps({
+            "cards": [asdict(card) for card in self.cards],
+            "card_positions": copy.deepcopy(self.settings.get("card_positions", {})),
+        }))
         self.restore_snapshot(self.history.pop())
 
     def redo(self):
         if not self.redo_history:
             return
-        self.history.append(json.dumps({"cards": [asdict(card) for card in self.cards]}))
+        self.history.append(json.dumps({
+            "cards": [asdict(card) for card in self.cards],
+            "card_positions": copy.deepcopy(self.settings.get("card_positions", {})),
+        }))
         self.restore_snapshot(self.redo_history.pop())
 
     def dragEnterEvent(self, event):

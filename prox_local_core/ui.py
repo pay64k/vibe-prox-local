@@ -1,3 +1,4 @@
+import copy
 import math
 import os
 import sys
@@ -841,9 +842,12 @@ class UIMixin:
         clear_button = QPushButton("Clear all cards")
         clear_button.clicked.connect(self.clear_all_cards)
         actions.addWidget(clear_button, 1, 0, 1, 2)
+        reset_positions = QPushButton("Reset all card positions")
+        reset_positions.clicked.connect(self.reset_card_positions)
+        actions.addWidget(reset_positions, 2, 0, 1, 2)
         upscale_missing = QPushButton("Queue missing upscales")
         upscale_missing.clicked.connect(self.queue_missing_arranger_upscales)
-        actions.addWidget(upscale_missing, 2, 0, 1, 2)
+        actions.addWidget(upscale_missing, 3, 0, 1, 2)
         cards_layout.addLayout(actions)
         self.notebook.addTab(cards_tab, "Cards")
 
@@ -1069,6 +1073,7 @@ class UIMixin:
         settings = {
             "column_offsets": list(self.settings.get("column_offsets", [])),
             "row_offsets": list(self.settings.get("row_offsets", [])),
+            "card_positions": copy.deepcopy(self.settings.get("card_positions", {})),
         }
         for key, widget in self.vars.items():
             if key == "card_preset":
@@ -1189,6 +1194,12 @@ class UIMixin:
             return
         try:
             settings = self.read_settings()
+            previous_capacity = layout_for(self.settings, 1)["capacity"]
+            if (
+                settings["sort_by_name"] != self.settings["sort_by_name"]
+                or layout_for(settings, 1)["capacity"] != previous_capacity
+            ):
+                settings["card_positions"] = {}
             self.settings = settings
             self._update_header_project_state()
             self.schedule_redraw()

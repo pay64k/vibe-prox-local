@@ -170,13 +170,13 @@ class ExportMixin:
         def export():
             completed_pages = 0
 
-            def render_and_report(page_items):
+            def render_and_report(page_items, page_index):
                 nonlocal completed_pages
                 if cancel_event.is_set():
                     raise _ExportCancelled()
                 page = render_page(
                     settings,
-                    layout,
+                    dict(layout, _page_index=page_index),
                     page_items,
                     dpi=settings["dpi"],
                 )
@@ -191,7 +191,7 @@ class ExportMixin:
                     page_items = items[
                         page_index * layout["capacity"] : (page_index + 1) * layout["capacity"]
                     ]
-                    yield render_and_report(page_items)
+                    yield render_and_report(page_items, page_index)
 
             try:
                 with tempfile.TemporaryDirectory(

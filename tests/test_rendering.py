@@ -262,6 +262,29 @@ class RenderingTests(unittest.TestCase):
                 self.assertEqual(sample, (0, 0, 0))
             self.assertEqual(page.getpixel((x, page.height - 1)), (0, 0, 0))
 
+    def test_sparse_card_slots_redraw_cut_marks_to_paper_edge(self):
+        settings = dict(
+                DEFAULTS,
+                bleed=0.0,
+                cut_line_width=1,
+                partial_cut_marks=False,
+                card_positions={"0": 8},
+        )
+        layout = layout_for(settings, 1)
+        card = Card(self.card_path)
+        page = render_page(settings, layout, [(card, 1)], dpi=25.4)
+
+        moved_x = round(layout["column_positions"][2] + settings["card_width"] / 2)
+        moved_y = round(layout["row_positions"][2] + settings["card_height"] / 2)
+        self.assertEqual(page.getpixel((moved_x, moved_y)), (190, 40, 50))
+
+        first_column_cut_x = (
+                round(layout["column_positions"][0])
+                + round(settings["card_width"])
+                + 1
+        )
+        self.assertEqual(page.getpixel((first_column_cut_x, page.height - 1)), (0, 0, 0))
+
     def test_last_row_cut_lines_do_not_cross_card_bleed(self):
         settings = dict(
             DEFAULTS,
