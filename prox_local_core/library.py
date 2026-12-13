@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
 )
 
-from .config import Card, IMAGE_TYPES, MAX_CARD_COPIES
+from .config import Card, IMAGE_TYPES, MAX_CARD_COPIES, card_slot, layout_for
 from .rendering import card_image_path
 from .upscaler.image_engine import (
     UPSCALE_ENGINE_METADATA_KEY,
@@ -119,7 +119,30 @@ class CardLibraryMixin:
             for copy_number in range(1, card.count + 1)
         ]
 
-    def refresh_cards(self):
+    def _normalize_card_positions(self):
+        if not self.settings.get("card_positions"):
+            return
+        expanded = self.expanded_cards()
+        capacity = layout_for(self.settings, len(expanded))["capacity"]
+        occupied = {}
+        positions = {}
+        for index in range(len(expanded)):
+            page, default_slot = divmod(index, capacity)
+            page_slots = occupied.setdefault(page, set())
+            slot = card_slot(self.settings, index, default_slot, capacity)
+            if slot in page_slots:
+                slot = next(
+                    candidate
+                    for candidate in range(capacity)
+                    if candidate not in page_slots
+                )
+            page_slots.add(slot)
+            if slot != default_slot:
+                positions[str(index)] = slot
+        self.settings["card_positions"] = positions
+
+    def refresh_cards(self, defer_preview=False):
+        self._normalize_card_positions()
         selection = self.selected_index()
         self.card_tree.setRowCount(0)
         for index, card in enumerate(self.cards):
@@ -157,7 +180,7 @@ class CardLibraryMixin:
             target = min(selection if selection is not None else 0, len(self.cards) - 1)
             self.card_tree.selectRow(target)
             self.card_tree.scrollToItem(self.card_tree.item(target, 0))
-        self.redraw()
+        self.redraw(defer_render=defer_preview)
         self._sync_decklist_from_arranger()
         self._update_header_project_state()
 
@@ -280,3 +303,11 @@ class CardLibraryMixin:
         self.page_index = 0
         self.refresh_cards()
         self.status.setText("All cards cleared")
+
+    def reset_card_positions(self):
+        if not self.settings.get("card_positions"):
+            return
+        self.snapshot()
+        self.settings["card_positions"] = {}
+        self.refresh_cards()
+        self.status.setText("Card positions reset")

@@ -27,3 +27,4 @@ Desktop.ini
 
 .agents/*
 ProxLocal*.spec
+.vscode/settings.json

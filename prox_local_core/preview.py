@@ -9,7 +9,7 @@ from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
-from .config import Card, MM_PER_INCH, PREVIEW_DPI, layout_for
+from .config import Card, MM_PER_INCH, PREVIEW_DPI, card_slot, layout_for
 from .rendering import card_image_path, render_page
 from .tinting import tint_preview_image
 
@@ -228,10 +228,8 @@ class PreviewCanvas(ZoomPanMixin, QWidget):
         accent = QColor(self.app.colors.get("accent", "#8b83ff"))
         target_rect = None
         if self._drag_target_index is not None:
-            target_rect = self._slot_rect(
-                self._drag_target_index,
-                image_rect,
-                layout,
+            target_rect = self._grid_slot_rect(
+                self._drag_target_index, image_rect, layout
             )
             highlight = QColor(accent)
             highlight.setAlpha(72)
@@ -257,10 +255,14 @@ class PreviewCanvas(ZoomPanMixin, QWidget):
         painter.restore()
 
     def _slot_rect(self, index, image_rect, layout):
-        columns = layout["columns"]
-        row, column = divmod(index, columns)
-        if row >= layout["rows"]:
-            return QRectF()
+        absolute_index = self.app.page_index * layout["capacity"] + index
+        slot = card_slot(
+            self.app.settings, absolute_index, index, layout["capacity"]
+        )
+        return self._grid_slot_rect(slot, image_rect, layout)
+
+    def _grid_slot_rect(self, slot, image_rect, layout):
+        row, column = divmod(slot, layout["columns"])
         scale_x = image_rect.width() / layout["page_width"]
         scale_y = image_rect.height() / layout["page_height"]
         bleed = layout["bleed"]
@@ -274,10 +276,11 @@ class PreviewCanvas(ZoomPanMixin, QWidget):
         )
 
     def _slot_pixmap_rect(self, index, layout):
-        columns = layout["columns"]
-        row, column = divmod(index, columns)
-        if row >= layout["rows"]:
-            return QRectF()
+        absolute_index = self.app.page_index * layout["capacity"] + index
+        slot = card_slot(
+            self.app.settings, absolute_index, index, layout["capacity"]
+        )
+        row, column = divmod(slot, layout["columns"])
         scale_x = self._pixmap.width() / layout["page_width"]
         scale_y = self._pixmap.height() / layout["page_height"]
         bleed = layout["bleed"]
@@ -348,7 +351,7 @@ class PreviewCanvas(ZoomPanMixin, QWidget):
     def mouseMoveEvent(self, event):
         if self.interactive and self._drag_start_index is not None:
             self._drag_position = QPointF(event.position())
-            self._drag_target_index = self.app._item_index_at(
+            self._drag_target_index = self.app._slot_index_at(
                 round(self._drag_position.x()),
                 round(self._drag_position.y()),
             )
@@ -393,6 +396,17 @@ class PreviewCanvas(ZoomPanMixin, QWidget):
 
 class PreviewMixin:
     @staticmethod
+    def _hashable_preview_value(value):
+        if isinstance(value, dict):
+            return tuple(
+                (key, PreviewMixin._hashable_preview_value(nested))
+                for key, nested in sorted(value.items())
+            )
+        if isinstance(value, (list, tuple)):
+            return tuple(PreviewMixin._hashable_preview_value(item) for item in value)
+        return value
+
+    @staticmethod
     def _preview_file_key(path):
         if not path:
             return None
@@ -415,8 +429,14 @@ class PreviewMixin:
     ):
         page_items = items[page_index * layout["capacity"] : (page_index + 1) * layout["capacity"]]
         return (
-            tuple(sorted((key, tuple(value) if isinstance(value, list) else value) for key, value in settings.items())),
-            tuple(sorted((key, tuple(value) if isinstance(value, list) else value) for key, value in layout.items())),
+            tuple(
+                (key, self._hashable_preview_value(value))
+                for key, value in sorted(settings.items())
+            ),
+            tuple(
+                (key, self._hashable_preview_value(value))
+                for key, value in sorted(layout.items())
+            ),
             page_index,
             len(items),
             preview_size,
@@ -463,7 +483,7 @@ class PreviewMixin:
         job = (
             page_key,
             dict(settings),
-            dict(layout),
+            dict(layout, _page_index=page_index),
             snapshot_items,
             preview_dpi,
             preview_size,
@@ -575,6 +595,7 @@ class PreviewMixin:
         if self._preview_poll_timer:
             self._preview_poll_timer.stop()
         with self._preview_job_lock:
+            workers = tuple(self._preview_worker_threads)
             while True:
                 try:
                     _priority, _sequence, job = self._preview_job_queue.get_nowait()
@@ -582,6 +603,10 @@ class PreviewMixin:
                     break
                 self._preview_pending.discard(job[0])
                 self._preview_job_queue.task_done()
+        for worker in workers:
+            worker.join()
+        with self._preview_job_lock:
+            self._preview_worker_threads.clear()
 
     def change_page(self, amount):
         try:
@@ -592,7 +617,7 @@ class PreviewMixin:
         except (ValueError, TypeError) as error:
             self.status.setText(str(error))
 
-    def redraw(self):
+    def redraw(self, defer_render=False):
         if not hasattr(self, "canvas"):
             return
         try:
@@ -652,11 +677,15 @@ class PreviewMixin:
                 self._preview_current_key = page_cache_key
             preview = self._preview_page_cache.get(page_cache_key)
             if preview is None:
-                render_inline = self.page_index == 0 and render_scale == 1.0
+                render_inline = (
+                    self.page_index == 0
+                    and render_scale == 1.0
+                    and not defer_render
+                )
                 if render_inline:
                     preview = render_page(
                         settings,
-                        layout,
+                        dict(layout, _page_index=self.page_index),
                         page_items,
                         dpi=preview_dpi,
                         is_preview=True,
@@ -717,29 +746,44 @@ class PreviewMixin:
         return canvases
 
     def _item_index_at(self, x, y):
+        slot = self._slot_index_at(x, y)
+        if slot is None:
+            return None
+        geometry = getattr(self, "_preview_geometry", None)
+        if geometry is None:
+            return None
+        layout = geometry[4]
+        page_start = self.page_index * layout["capacity"]
+        for item_index in range(geometry[5]):
+            absolute_index = page_start + item_index
+            if card_slot(
+                self.settings, absolute_index, item_index, layout["capacity"]
+            ) == slot:
+                return item_index
+        return None
+
+    def _slot_index_at(self, x, y):
         geometry = getattr(self, "_preview_geometry", None)
         if not geometry:
             return None
-        px, py, width, height, layout, item_count = geometry
+        px, py, width, height, layout, _item_count = geometry
         if not (px <= x <= px + width and py <= y <= py + height):
             return None
-        local_x, local_y = x - px, y - py
-        mm_x = local_x * layout["page_width"] / width
-        mm_y = local_y * layout["page_height"] / height
+        mm_x = (x - px) * layout["page_width"] / width
+        mm_y = (y - py) * layout["page_height"] / height
         bleed = layout["bleed"]
-        col = bisect_right(layout["column_positions"], mm_x) - 1
+        column = bisect_right(layout["column_positions"], mm_x) - 1
         row = bisect_right(layout["row_positions"], mm_y) - 1
-        if col < 0 or col >= layout["columns"] or row < 0 or row >= layout["rows"]:
+        if column < 0 or column >= layout["columns"] or row < 0 or row >= layout["rows"]:
             return None
-        slot_x = mm_x - layout["column_positions"][col]
+        slot_x = mm_x - layout["column_positions"][column]
         slot_y = mm_y - layout["row_positions"][row]
         if not (
             0 <= slot_x < float(self.settings["card_width"]) + 2 * bleed
             and 0 <= slot_y < float(self.settings["card_height"]) + 2 * bleed
         ):
             return None
-        index = row * layout["columns"] + col
-        return index if index < item_count else None
+        return row * layout["columns"] + column
 
     def drag_start(self, x, y):
         self._drag_start_index = self._item_index_at(x, y)
@@ -747,29 +791,31 @@ class PreviewMixin:
     def drag_end(self, x, y):
         if self._drag_start_index is None:
             return
-        target = self._item_index_at(x, y)
+        target_slot = self._slot_index_at(x, y)
         source = self._drag_start_index
         self._drag_start_index = None
-        if target is None:
+        if target_slot is None:
             return
         expanded_cards = self.expanded_cards()
         capacity = layout_for(self.settings, len(expanded_cards))["capacity"]
         absolute_source = self.page_index * capacity + source
+        source_slot = card_slot(
+            self.settings, absolute_source, source, capacity
+        )
+        target = self._item_index_at(x, y)
         if target == source:
             card = expanded_cards[absolute_source][0]
             self.card_tree.selectRow(self.cards.index(card))
             return
         if self.settings["sort_by_name"]:
             return
-        absolute_target = self.page_index * capacity + target
-        source_card = expanded_cards[absolute_source][0]
-        target_card = expanded_cards[absolute_target][0]
-        if source_card is target_card:
-            return
         self.snapshot()
-        source_index = self.cards.index(source_card)
-        target_index = self.cards.index(target_card)
-        self.cards[source_index], self.cards[target_index] = self.cards[target_index], self.cards[source_index]
+        positions = dict(self.settings.get("card_positions", {}))
+        positions[str(absolute_source)] = target_slot
+        if target is not None:
+            absolute_target = self.page_index * capacity + target
+            positions[str(absolute_target)] = source_slot
+        self.settings["card_positions"] = positions
         self.refresh_cards()
 
     def show_preview_context_menu(self, x, y, global_position):

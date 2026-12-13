@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 import prox_local
 from prox_local import Card, ProxLocalApp
 from prox_local_core.upscaler.card_library import load_default_upscale_engine
+from prox_local_core.upscaler.decklist import DeckCard
 from prox_local_core.upscaler.image_engine import (
     Engine,
     UPSCALE_ENGINE_METADATA_KEY,
@@ -108,6 +109,8 @@ class DesktopAppTests(unittest.TestCase):
         self.window.project_decklist_url.setText("https://example.com/deck")
         self.window.vars["debug_mode"].setChecked(True)
         self.window.vars["partial_cut_marks"].setChecked(False)
+        self.window.vars["all_card_cut_marks"].setChecked(True)
+        self.window.settings["card_positions"] = {"0": 8}
         self.window.cards = [card]
         self.window.refresh_cards()
         project_path = os.path.join(self.temp_dir.name, "deck.proxlocal.json")
@@ -124,8 +127,10 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(self.window.project_decklist_url.text(), "https://example.com/deck")
         self.assertEqual(self.window.settings["column_offsets"], [0.0, 1.0, 2.0])
         self.assertEqual(self.window.settings["row_offsets"], [0.0, 1.0, 2.0])
+        self.assertEqual(self.window.settings["card_positions"], {"0": 8})
         self.assertTrue(self.window.settings["debug_mode"])
         self.assertFalse(self.window.settings["partial_cut_marks"])
+        self.assertTrue(self.window.settings["all_card_cut_marks"])
 
         self.window.duplicate_selected()
         self.assertEqual(len(self.window.cards), 2)
@@ -217,6 +222,257 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(restarted.default_upscale_engine, Engine.AI_ULTRASHARP)
         self.assertEqual(restarted.card_library.root, new_root.resolve())
         restarted.close()
+
+    def test_energy_variant_dropdown_maps_decklist_cards(self):
+        self.assertIsNone(self.window.energy_variant_combo.currentData())
+        entries = self.window._parse_arranger_decklist(
+            "2 Basic Grass Energy SVE 1\n"
+            "1 Basic Darkness Energy SVE 7\n"
+            "1 Special Darkness Energy PRE 15\n"
+        )
+
+        self.assertEqual(
+            [
+                (entry["value"], entry["quantity"])
+                for entry in entries
+            ],
+            [
+                (DeckCard(2, "Grass Energy", "HS", "115"), 2),
+                (DeckCard(1, "Darkness Energy", "HS", "121"), 1),
+                (DeckCard(1, "Special Darkness Energy", "PRE", "15"), 1),
+            ],
+        )
+        self.window.energy_variant_combo.setCurrentIndex(0)
+        unmodified = self.window._parse_arranger_decklist(
+            "2 Basic Grass Energy SVE 1"
+        )
+        self.assertEqual(
+            unmodified[0]["value"],
+            DeckCard(2, "Basic Grass Energy", "SVE", "1"),
+        )
+        self.window.energy_variant_combo.setCurrentIndex(
+            self.window.energy_variant_combo.findData("Full Bling")
+        )
+        full_bling = self.window._parse_arranger_decklist(
+            "1 Basic Grass Energy SVE 1\n1 Basic Water Energy SVE 2"
+        )
+        self.assertEqual(
+            [entry["value"] for entry in full_bling],
+            [
+                DeckCard(1, "Grass Energy", "FST", "283"),
+                DeckCard(1, "Water Energy", "CRE", "231"),
+            ],
+        )
+        self.window.energy_variant_combo.setCurrentIndex(
+            self.window.energy_variant_combo.findData("Mega Evolution")
+        )
+        mega_evolution = self.window._parse_arranger_decklist(
+            "1 Basic Grass Energy SVE 1\n1 Basic Metal Energy SVE 8"
+        )
+        self.assertEqual(
+            [entry["value"] for entry in mega_evolution],
+            [
+                DeckCard(1, "Grass Energy", "MEE", "1"),
+                DeckCard(1, "Metal Energy", "MEE", "8"),
+            ],
+        )
+        self.window.energy_variant_combo.setCurrentIndex(
+            self.window.energy_variant_combo.findData("SVE")
+        )
+        scarlet_violet = self.window._parse_arranger_decklist(
+            "1 Basic Fire Energy MEE 2\n1 Basic Metal Energy MEE 8"
+        )
+        self.assertEqual(
+            [entry["value"] for entry in scarlet_violet],
+            [
+                DeckCard(1, "Fire Energy", "SVE", "10"),
+                DeckCard(1, "Metal Energy", "SVE", "16"),
+            ],
+        )
+
+    def test_added_basic_energy_files_use_the_selected_variant_and_merge_quantities(self):
+        originals = self.window.card_library.root / "Limitless" / "originals"
+        originals.mkdir(parents=True, exist_ok=True)
+
+        hs_path = originals / "Lightning_Energy_HS_118.png"
+        mee_path = originals / "Basic_L_Energy_MEE_004.png"
+        Image.new("RGB", (500, 700), "red").save(hs_path)
+        Image.new("RGB", (500, 700), "red").save(mee_path)
+
+        hs_card = self.window._deck_card_for_path(hs_path)
+        mee_card = self.window._deck_card_for_path(mee_path)
+        self.assertEqual(hs_card, DeckCard(1, "Lightning Energy", "HS", "118"))
+        self.assertEqual(mee_card, DeckCard(1, "Lightning Energy", "HS", "118"))
+
+        expected = {
+            "Grass": ("115", "1"),
+            "Fire": ("116", "2"),
+            "Water": ("117", "3"),
+            "Lightning": ("118", "4"),
+            "Psychic": ("119", "5"),
+            "Fighting": ("120", "6"),
+            "Darkness": ("121", "7"),
+            "Metal": ("122", "8"),
+        }
+        for name, (hs_number, mee_number) in expected.items():
+            mee_filename = originals / "Basic_{}_Energy_MEE_{}.png".format(
+                name, mee_number.zfill(3)
+            )
+            Image.new("RGB", (500, 700), "red").save(mee_filename)
+            self.assertEqual(
+                self.window._deck_card_for_path(mee_filename),
+                DeckCard(1, "{} Energy".format(name), "HS", hs_number),
+            )
+
+        hs_card_entry = Card(str(hs_path), 2)
+        mee_card_entry = Card(str(mee_path), 1)
+        self.window.cards = [hs_card_entry, mee_card_entry]
+        self.window.refresh_cards()
+
+        self.assertEqual(
+            self.window.library_decklist_editor.toPlainText(),
+            "3 Lightning Energy HS 118",
+        )
+
+    def test_arranger_decklist_refresh_renders_preview_on_worker(self):
+        card = self.make_card("async-decklist-preview.png")
+        main_thread = threading.get_ident()
+        render_threads = []
+        from prox_local_core import preview
+
+        render_page = preview.render_page
+
+        def track_render_thread(*args, **kwargs):
+            render_threads.append(threading.get_ident())
+            return render_page(*args, **kwargs)
+
+        with patch(
+            "prox_local_core.preview.render_page",
+            side_effect=track_render_thread,
+        ):
+            self.window._apply_decklist_entries(
+                [(Path(card.path), 1, None)],
+                record_undo=False,
+            )
+            self.wait_until(lambda: bool(render_threads))
+            self.wait_until(
+                lambda: not self.window._preview_pending
+                and self.window._preview_job_queue.unfinished_tasks == 0
+            )
+
+        self.assertNotEqual(render_threads[0], main_thread)
+
+    def test_close_waits_for_in_progress_preview_render(self):
+        card = self.make_card("closing-decklist-preview.png")
+        render_started = threading.Event()
+        release_render = threading.Event()
+
+        def blocking_render(*_args, **_kwargs):
+            render_started.set()
+            if not release_render.wait(5):
+                raise TimeoutError("Test preview render was not released.")
+            return Image.new("RGB", (1, 1))
+
+        with patch(
+            "prox_local_core.preview.render_page",
+            side_effect=blocking_render,
+        ):
+            self.window._apply_decklist_entries(
+                [(Path(card.path), 1, None)],
+                record_undo=False,
+            )
+            self.assertTrue(render_started.wait(5))
+
+            releaser = threading.Timer(0.1, release_render.set)
+            releaser.start()
+            try:
+                with patch(
+                    "prox_local_core.projects.QMessageBox.question",
+                    return_value=QMessageBox.StandardButton.Discard,
+                ):
+                    self.window.close()
+            finally:
+                release_render.set()
+                releaser.join()
+
+        self.assertFalse(
+            any(worker.is_alive() for worker in self.window._preview_worker_threads)
+        )
+
+    def test_hidden_library_grid_refresh_waits_until_library_tab(self):
+        original = (
+            self.window.card_library.root
+            / "Limitless"
+            / "originals"
+            / "Duskull-PRE-35.png"
+        )
+        original.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (500, 700), "red").save(original)
+        self.window.workflow_tabs.setCurrentIndex(2)
+        self.window._decklist_sync_record_undo = False
+        self.window._decklist_sync_pending = False
+        self.window._decklist_sync_superseded = False
+        self.window._library_import_active = True
+
+        with patch.object(
+            self.window,
+            "_refresh_library_grid",
+            wraps=self.window._refresh_library_grid,
+        ) as refresh_grid:
+            self.window.finish_limitless_import(
+                (
+                    (
+                        (original, 1, DeckCard(1, "Duskull", "PRE", "35")),
+                    ),
+                    (),
+                    False,
+                )
+            )
+
+            refresh_grid.assert_not_called()
+            self.assertTrue(self.window._library_grid_needs_refresh)
+            self.window.workflow_tabs.setCurrentIndex(0)
+
+            refresh_grid.assert_called_once()
+
+        self.assertFalse(self.window._library_grid_needs_refresh)
+        self.assertEqual(self.window.library_grid.count(), 1)
+
+    def test_existing_library_images_do_not_trigger_grid_refresh(self):
+        original = (
+            self.window.card_library.root
+            / "Limitless"
+            / "originals"
+            / "Duskull-PRE-35.png"
+        )
+        original.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (500, 700), "red").save(original)
+        self.window._refresh_library_grid(original)
+        self.window.workflow_tabs.setCurrentIndex(2)
+        self.window._decklist_sync_record_undo = False
+        self.window._decklist_sync_pending = False
+        self.window._decklist_sync_superseded = False
+        self.window._library_import_active = True
+
+        with patch.object(
+            self.window,
+            "_refresh_library_grid",
+            wraps=self.window._refresh_library_grid,
+        ) as refresh_grid:
+            self.window.finish_limitless_import(
+                (
+                    (
+                        (original, 1, DeckCard(1, "Duskull", "PRE", "35")),
+                    ),
+                    (),
+                    False,
+                )
+            )
+
+            refresh_grid.assert_not_called()
+
+        self.assertFalse(self.window._library_grid_needs_refresh)
+        self.assertEqual(self.window.library_grid.count(), 1)
 
     def test_welcome_tutorial_and_workflow_navigation(self):
         QTimer.singleShot(
@@ -401,6 +657,7 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(self.window.settings["cut_line_width"], 12)
         self.assertFalse(self.window.settings["debug_mode"])
         self.assertTrue(self.window.settings["partial_cut_marks"])
+        self.assertFalse(self.window.settings["all_card_cut_marks"])
         self.assertNotIn("dark_mode", self.window.settings)
         self.assertEqual(self.window.colors["background"], "#11151b")
 
@@ -1167,12 +1424,50 @@ class DesktopAppTests(unittest.TestCase):
                 "library_splitter",
                 "library_preview_splitter",
                 "upscaler_splitter",
-                "arranger_splitter",
-                "exporter_splitter",
             ):
                 self.assertEqual(
                     getattr(restored, name).sizes(),
                     getattr(self.window, name).sizes(),
+                    name,
+                )
+        finally:
+            with patch(
+                "prox_local_core.projects.QMessageBox.question",
+                return_value=QMessageBox.StandardButton.Discard,
+            ):
+                restored.close()
+
+    def test_arrange_export_splitter_sizes_restore_when_tabs_are_opened(self):
+        self.window.resize(1000, 700)
+        self.qt_app.processEvents()
+        QTest.qWait(25)
+        self.window.workflow_tabs.setCurrentIndex(2)
+        self.qt_app.processEvents()
+        QTest.qWait(25)
+        self.window.arranger_splitter.setSizes([680, 330])
+        self.window.arranger_splitter.splitterMoved.emit(680, 0)
+        expected_sizes = {
+            "arranger_splitter": list(self.window.arranger_splitter.sizes())
+        }
+        self.window.workflow_tabs.setCurrentIndex(3)
+        self.qt_app.processEvents()
+        QTest.qWait(25)
+        expected_sizes["exporter_splitter"] = list(
+            self.window.exporter_splitter.sizes()
+        )
+        self.window._save_ui_state()
+
+        restored = ProxLocalApp()
+        try:
+            restored.show()
+            self.qt_app.processEvents()
+            for index, name in ((2, "arranger_splitter"), (3, "exporter_splitter")):
+                restored.workflow_tabs.setCurrentIndex(index)
+                self.qt_app.processEvents()
+                QTest.qWait(25)
+                self.assertEqual(
+                    getattr(restored, name).sizes(),
+                    expected_sizes[name],
                     name,
                 )
         finally:
@@ -1416,7 +1711,7 @@ class DesktopAppTests(unittest.TestCase):
         self.window.undo()
         self.assertEqual(len(self.window.cards), 2)
 
-    def test_preview_drag_reorders_cards(self):
+    def test_preview_drag_swaps_occupied_slots(self):
         first = self.make_card("first.png")
         second = self.make_card("second.png", "blue")
         self.window.cards = [first, second]
@@ -1447,8 +1742,153 @@ class DesktopAppTests(unittest.TestCase):
         )
         self.window.drag_start(*start)
         self.window.drag_end(*target)
-        self.assertIs(self.window.cards[0], second)
-        self.assertIs(self.window.cards[1], first)
+        self.assertEqual(self.window.settings["card_positions"], {"0": 1, "1": 0})
+
+    def test_preview_drag_moves_to_empty_slot_and_reset(self):
+        card = self.make_card("empty-slot-position.png")
+        self.window.cards = [card]
+        self.window.refresh_cards()
+        self.qt_app.processEvents()
+        page_x, page_y, width, height, layout, _ = self.window._preview_geometry
+        start = (
+            page_x
+            + round(
+                (
+                    layout["column_positions"][0]
+                    + layout["bleed"]
+                    + self.window.settings["card_width"] / 2
+                )
+                * width
+                / layout["page_width"]
+            ),
+            page_y
+            + round(
+                (
+                    layout["row_positions"][0]
+                    + layout["bleed"]
+                    + self.window.settings["card_height"] / 2
+                )
+                * height
+                / layout["page_height"]
+            ),
+        )
+        self.assertEqual(layout["capacity"], 9)
+        target_row, target_column = divmod(8, layout["columns"])
+        target = (
+            page_x
+            + round(
+                (
+                    layout["column_positions"][target_column]
+                    + layout["bleed"]
+                    + self.window.settings["card_width"] / 2
+                )
+                * width
+                / layout["page_width"]
+            ),
+            page_y
+            + round(
+                (
+                    layout["row_positions"][target_row]
+                    + layout["bleed"]
+                    + self.window.settings["card_height"] / 2
+                )
+                * height
+                / layout["page_height"]
+            ),
+        )
+        self.window.drag_start(*start)
+        self.window.drag_end(*target)
+        position = self.window.settings["card_positions"].get("0")
+        self.assertEqual(position, 8)
+        self.assertEqual(self.window._item_index_at(*target), 0)
+        preview = self.window.canvas._pixmap.toImage()
+        moved_center = (
+            round(
+                (
+                    layout["column_positions"][target_column]
+                    + layout["bleed"]
+                    + self.window.settings["card_width"] / 2
+                )
+                * preview.width()
+                / layout["page_width"]
+            ),
+            round(
+                (
+                    layout["row_positions"][target_row]
+                    + layout["bleed"]
+                    + self.window.settings["card_height"] / 2
+                )
+                * preview.height()
+                / layout["page_height"]
+            ),
+        )
+        self.assertEqual(preview.pixelColor(*moved_center).name(), "#ff0000")
+        self.assertEqual(
+            any(
+                preview.pixelColor(x, preview.height() - 1).name() == "#000000"
+                for x in range(preview.width())
+            ),
+            True,
+        )
+
+        reset_button = next(
+            (button for button in self.window.findChildren(QPushButton)
+             if button.text() == "Reset all card positions"),
+            None,
+        )
+        self.assertIsNotNone(reset_button)
+        QTest.mouseClick(reset_button, Qt.MouseButton.LeftButton)
+        self.assertEqual(self.window.settings["card_positions"], {})
+        self.window.undo()
+        self.assertEqual(self.window.settings["card_positions"].get("0"), 8)
+
+    def test_adding_card_after_rearranging_avoids_occupied_default_slot(self):
+        first = self.make_card("arranged-first.png")
+        second = self.make_card("arranged-second.png", "blue")
+        self.window.cards = [first, second]
+        self.window.refresh_cards()
+        self.qt_app.processEvents()
+        page_x, page_y, width, height, layout, _ = self.window._preview_geometry
+
+        def slot_center(slot):
+            row, column = divmod(slot, layout["columns"])
+            return (
+                page_x
+                + round(
+                    (
+                        layout["column_positions"][column]
+                        + layout["bleed"]
+                        + self.window.settings["card_width"] / 2
+                    )
+                    * width
+                    / layout["page_width"]
+                ),
+                page_y
+                + round(
+                    (
+                        layout["row_positions"][row]
+                        + layout["bleed"]
+                        + self.window.settings["card_height"] / 2
+                    )
+                    * height
+                    / layout["page_height"]
+                ),
+            )
+
+        self.window.drag_start(*slot_center(0))
+        self.window.drag_end(*slot_center(2))
+        self.assertEqual(self.window.settings["card_positions"], {"0": 2})
+
+        added = self.make_card("new-decklist-card.png", "green")
+        with patch.object(self.window, "default_upscaled_path_for", return_value=None):
+            with patch.object(
+                self.window.card_library, "existing_upscaled_path_for", return_value=None
+            ):
+                self.window._add_paths_to_decklist([added.path])
+
+        self.assertEqual(len(self.window.cards), 3)
+        self.assertEqual(self.window.settings["card_positions"], {"0": 2, "2": 0})
+        self.assertEqual(self.window._item_index_at(*slot_center(2)), 0)
 
     def test_preview_drag_shows_source_and_drop_target_feedback(self):
         first = self.make_card("drag-source.png")
@@ -1507,7 +1947,7 @@ class DesktopAppTests(unittest.TestCase):
             Qt.MouseButton.LeftButton,
             pos=target,
         )
-        self.assertIs(self.window.cards[0], second)
+        self.assertEqual(self.window.settings["card_positions"], {"0": 1, "1": 0})
         self.assertIsNone(self.window.canvas._drag_start_index)
 
     def test_preview_click_selects_card_in_library(self):
@@ -1779,6 +2219,29 @@ class DesktopAppTests(unittest.TestCase):
         self.window._refresh_library_grid()
         self.assertEqual(self.window.library_count.text(), "2 cards")
 
+    def test_refresh_library_button_detects_external_additions_and_deletions(self):
+        originals = self.window.card_library.root / "Other" / "originals"
+        external_image = originals / "external-card.png"
+        Image.new("RGB", (120, 160), "blue").save(external_image)
+
+        self.window.library_refresh_button.click()
+        self.wait_until(
+            lambda: self.window.library_count.text() == "1 card"
+            and self.window.library_refresh_button.isEnabled()
+        )
+        self.assertEqual(
+            self.window.library_grid.item(0).data(Qt.ItemDataRole.UserRole),
+            str(external_image),
+        )
+
+        external_image.unlink()
+        self.window.library_refresh_button.click()
+        self.wait_until(
+            lambda: self.window.library_count.text() == "0 cards"
+            and self.window.library_refresh_button.isEnabled()
+        )
+        self.assertEqual(self.window.library_grid.count(), 0)
+
     def test_library_thumbnail_marks_only_available_upscaled_images(self):
         source = self.make_card("badge-card.png")
         original = self.window.card_library.add_manual_images([Path(source.path)])[0]
@@ -1833,14 +2296,20 @@ class DesktopAppTests(unittest.TestCase):
         )
         self.assertIn("Original", self.window.library_preview_indicator.text())
         self.assertTrue(self.window.library_preview_next.isEnabled())
+        self.window.library_zoom_in_button.click()
+        self.window.library_zoom_in_button.click()
+        zoom_factor = self.window.library_preview._zoom_factor
         self.window.library_preview_next.click()
+        self.assertEqual(self.window.library_preview._zoom_factor, zoom_factor)
         self.assertIn(Engine.AI_ULTRASHARP.value, self.window.library_preview_indicator.text())
         self.window.library_preview_next.click()
+        self.assertEqual(self.window.library_preview._zoom_factor, zoom_factor)
         self.assertIn(
             Engine.AI_SPAN_HFA2K_2X.value,
             self.window.library_preview_indicator.text(),
         )
         self.window.library_preview_next.click()
+        self.assertEqual(self.window.library_preview._zoom_factor, zoom_factor)
         self.assertIn("Original", self.window.library_preview_indicator.text())
         self.window.library_preview_previous.click()
         self.assertIn(

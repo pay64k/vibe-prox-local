@@ -8,7 +8,7 @@ from dataclasses import asdict
 
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
-from .config import Card, DEFAULTS, MAX_CARD_COPIES, layout_for
+from .config import Card, DEFAULTS, MAX_CARD_COPIES, card_slot, layout_for
 
 
 class ProjectMixin:
@@ -81,6 +81,25 @@ class ProjectMixin:
                 if new_key not in saved_settings and old_key in saved_settings:
                     saved_settings[new_key] = saved_settings[old_key]
             settings.update({key: value for key, value in saved_settings.items() if key in DEFAULTS})
+            card_positions = settings["card_positions"]
+            if not isinstance(card_positions, dict):
+                raise ValueError("Card positions must be a JSON object.")
+            validated_positions = {}
+            for key, position in card_positions.items():
+                if not isinstance(key, str):
+                    raise ValueError("Card positions contain an invalid entry.")
+                if isinstance(position, dict):
+                    continue
+                try:
+                    item_index = int(key)
+                except ValueError:
+                    raise ValueError("Card positions contain an invalid card index.")
+                if item_index < 0 or str(item_index) != key:
+                    raise ValueError("Card positions contain an invalid card index.")
+                if isinstance(position, bool) or not isinstance(position, int):
+                    raise ValueError("Card positions must contain valid sheet slots.")
+                validated_positions[key] = position
+            settings["card_positions"] = validated_positions
             for key, axis in (("column_offsets", "Column"), ("row_offsets", "Row")):
                 offsets = settings[key]
                 if not isinstance(offsets, list):
@@ -110,7 +129,21 @@ class ProjectMixin:
                 ):
                     raise ValueError("A card entry has an invalid upscaled image path.")
                 cards.append(Card(item["path"], count, upscaled_path))
-            layout_for(settings, max(1, len(cards)))
+            expanded_count = sum(card.count for card in cards)
+            layout = layout_for(settings, max(1, expanded_count))
+            for page_start in range(0, expanded_count, layout["capacity"]):
+                occupied_slots = set()
+                page_end = min(page_start + layout["capacity"], expanded_count)
+                for item_index in range(page_start, page_end):
+                    slot = card_slot(
+                        settings,
+                        item_index,
+                        item_index - page_start,
+                        layout["capacity"],
+                    )
+                    if slot in occupied_slots:
+                        raise ValueError("Multiple cards cannot occupy the same sheet slot.")
+                    occupied_slots.add(slot)
             missing = [card.path for card in cards if not os.path.isfile(card.path)]
             self._building = True
             self.settings = settings
