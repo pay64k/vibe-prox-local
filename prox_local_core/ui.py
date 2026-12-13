@@ -168,13 +168,15 @@ class UIMixin:
             )
         for name, splitter in self._window_splitters():
             state = settings.value("splitters/{}".format(name))
+            if name in ("arranger", "exporter"):
+                if state is not None:
+                    self._preview_splitter_states[name] = state
+                continue
             if state is not None and not splitter.restoreState(state):
                 self.log_console_message(
                     "Application",
                     "Saved {} panel sizes were invalid; using the default layout.".format(name),
                 )
-        self._preview_splitter_sizes = self.arranger_splitter.sizes()
-        self.exporter_splitter.setSizes(self._preview_splitter_sizes)
 
     def _save_ui_state(self):
         settings = self._layout_settings()
@@ -182,6 +184,17 @@ class UIMixin:
             return
         settings.setValue("window/geometry", self.saveGeometry())
         for name, splitter in self._window_splitters():
+            if name in ("arranger", "exporter"):
+                state = self._preview_splitter_states.get(name)
+                if self._preview_splitter_user_moved:
+                    state = self._preview_splitter_states.get(
+                        self._preview_splitter_active_name
+                    )
+                elif state is None and name in self._preview_splitters_initialized:
+                    state = splitter.saveState()
+                if state is not None:
+                    settings.setValue("splitters/{}".format(name), state)
+                continue
             settings.setValue("splitters/{}".format(name), splitter.saveState())
         settings.sync()
         if settings.status() != QSettings.Status.NoError:
@@ -215,15 +228,19 @@ class UIMixin:
             self._library_workflow_tab_changed
         )
         self._syncing_preview_splitters = False
+        self._preview_splitters_initialized = set()
+        self._preview_splitter_states = {}
+        self._preview_splitter_user_moved = False
+        self._preview_splitter_active_name = None
         self._preview_splitter_sizes = [900, 390]
         self.arranger_splitter.splitterMoved.connect(
             lambda _position, _index: self._preview_splitter_moved(
-                self.arranger_splitter, self.exporter_splitter
+                self.arranger_splitter
             )
         )
         self.exporter_splitter.splitterMoved.connect(
             lambda _position, _index: self._preview_splitter_moved(
-                self.exporter_splitter, self.arranger_splitter
+                self.exporter_splitter
             )
         )
         self.workflow_tabs.currentChanged.connect(
@@ -245,11 +262,14 @@ class UIMixin:
         root_layout.addWidget(self.decklist_splitter, 1)
         self._build_settings_dialog()
 
-    def _preview_splitter_moved(self, source, target):
+    def _preview_splitter_moved(self, source):
         if self._syncing_preview_splitters:
             return
         self._preview_splitter_sizes = source.sizes()
-        self._sync_preview_splitter_sizes(source, target)
+        name = "arranger" if source is self.arranger_splitter else "exporter"
+        self._preview_splitter_states[name] = source.saveState()
+        self._preview_splitter_user_moved = True
+        self._preview_splitter_active_name = name
 
     def _schedule_preview_splitter_sync(self, tab_index):
         if tab_index not in (2, 3):
@@ -257,25 +277,42 @@ class UIMixin:
         splitter = (
             self.arranger_splitter if tab_index == 2 else self.exporter_splitter
         )
-        sizes = list(self._preview_splitter_sizes)
         QTimer.singleShot(
             0,
-            lambda: self._apply_preview_splitter_sizes(splitter, sizes),
+            lambda: self._restore_or_sync_preview_splitter(splitter, tab_index),
         )
 
-    def _apply_preview_splitter_sizes(self, splitter, sizes):
-        self._syncing_preview_splitters = True
-        try:
-            splitter.setSizes(sizes)
-        finally:
-            self._syncing_preview_splitters = False
-
-    def _sync_preview_splitter_sizes(self, source, target):
-        if self._syncing_preview_splitters:
+    def _restore_or_sync_preview_splitter(self, splitter, tab_index):
+        if self.workflow_tabs.currentIndex() != tab_index:
             return
         self._syncing_preview_splitters = True
         try:
-            target.setSizes(source.sizes())
+            page_layout = splitter.parentWidget().layout()
+            if page_layout is not None:
+                page_layout.activate()
+            name = "arranger" if tab_index == 2 else "exporter"
+            if name not in self._preview_splitters_initialized:
+                state = self._preview_splitter_states.get(name)
+                if self._preview_splitter_user_moved:
+                    splitter.setSizes(self._preview_splitter_sizes)
+                elif state is not None:
+                    if not splitter.restoreState(state):
+                        self.log_console_message(
+                            "Application",
+                            "Saved {} panel sizes were invalid; using the default layout.".format(
+                                name
+                            ),
+                        )
+                        self._preview_splitter_states.pop(name, None)
+                        splitter.setSizes(self._preview_splitter_sizes)
+                else:
+                    splitter.setSizes(self._preview_splitter_sizes)
+                self._preview_splitters_initialized.add(name)
+            elif self._preview_splitter_user_moved:
+                splitter.setSizes(self._preview_splitter_sizes)
+            self._preview_splitter_sizes = splitter.sizes()
+            self._preview_splitter_states[name] = splitter.saveState()
+            self._preview_splitter_active_name = name
         finally:
             self._syncing_preview_splitters = False
 

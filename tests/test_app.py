@@ -1385,12 +1385,50 @@ class DesktopAppTests(unittest.TestCase):
                 "library_splitter",
                 "library_preview_splitter",
                 "upscaler_splitter",
-                "arranger_splitter",
-                "exporter_splitter",
             ):
                 self.assertEqual(
                     getattr(restored, name).sizes(),
                     getattr(self.window, name).sizes(),
+                    name,
+                )
+        finally:
+            with patch(
+                "prox_local_core.projects.QMessageBox.question",
+                return_value=QMessageBox.StandardButton.Discard,
+            ):
+                restored.close()
+
+    def test_arrange_export_splitter_sizes_restore_when_tabs_are_opened(self):
+        self.window.resize(1000, 700)
+        self.qt_app.processEvents()
+        QTest.qWait(25)
+        self.window.workflow_tabs.setCurrentIndex(2)
+        self.qt_app.processEvents()
+        QTest.qWait(25)
+        self.window.arranger_splitter.setSizes([680, 330])
+        self.window.arranger_splitter.splitterMoved.emit(680, 0)
+        expected_sizes = {
+            "arranger_splitter": list(self.window.arranger_splitter.sizes())
+        }
+        self.window.workflow_tabs.setCurrentIndex(3)
+        self.qt_app.processEvents()
+        QTest.qWait(25)
+        expected_sizes["exporter_splitter"] = list(
+            self.window.exporter_splitter.sizes()
+        )
+        self.window._save_ui_state()
+
+        restored = ProxLocalApp()
+        try:
+            restored.show()
+            self.qt_app.processEvents()
+            for index, name in ((2, "arranger_splitter"), (3, "exporter_splitter")):
+                restored.workflow_tabs.setCurrentIndex(index)
+                self.qt_app.processEvents()
+                QTest.qWait(25)
+                self.assertEqual(
+                    getattr(restored, name).sizes(),
+                    expected_sizes[name],
                     name,
                 )
         finally:
