@@ -7,7 +7,15 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 from PySide6.QtCore import QItemSelectionModel, QSignalBlocker, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import (
+    QColor,
+    QDesktopServices,
+    QIcon,
+    QImage,
+    QPainter,
+    QPen,
+    QPixmap,
+)
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
@@ -58,6 +66,46 @@ _LIMITLESS_IMAGE_NAME = re.compile(
     r"(?P<number>\d{3})(?:_x\d+)?(?:_\d+)?$",
     re.IGNORECASE,
 )
+
+
+def _library_path_key(path):
+    return os.path.normcase(os.path.abspath(os.fspath(path)))
+
+
+def _scan_library_for_refresh(root, previous_signatures):
+    library = CardLibrary(root)
+    entries = []
+    for category in LIBRARY_CATEGORIES:
+        originals = root / category / "originals"
+        if not originals.is_dir():
+            continue
+        for path in originals.iterdir():
+            if not path.is_file() or path.suffix.lower() not in SUPPORTED_SUFFIXES:
+                continue
+            try:
+                file_stat = path.stat()
+            except FileNotFoundError:
+                continue
+            has_upscaled = library.contains_upscaled(path)
+            signature = (
+                file_stat.st_mtime_ns,
+                file_stat.st_size,
+                has_upscaled,
+            )
+            thumbnail = None
+            if previous_signatures.get(_library_path_key(path)) != signature:
+                try:
+                    with Image.open(path) as image:
+                        thumbnail = image.convert("RGBA")
+                        thumbnail.thumbnail((132, 184), Image.Resampling.LANCZOS)
+                        thumbnail = thumbnail.copy()
+                except OSError:
+                    thumbnail = None
+            entries.append((path, signature, thumbnail))
+    return sorted(
+        entries,
+        key=lambda entry: (entry[0].name.casefold(), str(entry[0]).casefold()),
+    )
 
 
 class ResizableImagePreview(ZoomPanMixin, QWidget):
@@ -189,6 +237,11 @@ class LibraryWorkflowMixin:
         self._library_import_thread = None
         self._library_import_timer = None
         self._library_import_active = False
+        self._library_refresh_events = queue.Queue()
+        self._library_refresh_thread = None
+        self._library_refresh_timer = None
+        self._library_refresh_active = False
+        self._library_refresh_repeat = False
         self._decklist_sync_timer = None
         self._decklist_sync_pending = False
         self._decklist_sync_pending_record_undo = True
@@ -277,8 +330,16 @@ class LibraryWorkflowMixin:
         self.library_search.setFixedWidth(266)
         self.library_search.textChanged.connect(self._filter_library_grid)
         actions.addWidget(self.library_search)
-        for text, callback in (("Import local images", self.import_library_images),):
-            button = QPushButton(text)
+        self.library_import_button = QPushButton("Import local images")
+        self.library_refresh_button = QPushButton("Refresh library")
+        self.library_refresh_button.setAccessibleName("Refresh card library")
+        self.library_refresh_button.setToolTip(
+            "Check the library folder for externally added, removed, or changed images."
+        )
+        for button, callback in (
+            (self.library_import_button, self.import_library_images),
+            (self.library_refresh_button, self.refresh_library),
+        ):
             button.setStyleSheet("padding: 8px 8px; font-size: 8.5pt;")
             button.setSizePolicy(
                 QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred
@@ -286,6 +347,8 @@ class LibraryWorkflowMixin:
             button.setFixedWidth(button.sizeHint().width())
             button.clicked.connect(callback)
             actions.addWidget(button)
+        self._library_refresh_timer = QTimer(self)
+        self._library_refresh_timer.timeout.connect(self.poll_library_refresh)
         actions.addStretch(1)
         layout.addLayout(actions)
 
@@ -429,6 +492,9 @@ class LibraryWorkflowMixin:
     def _refresh_library_grid(self, select_path=None):
         if not hasattr(self, "library_grid"):
             return
+        if self._library_refresh_active:
+            self._library_refresh_repeat = True
+            return
         self._library_grid_needs_refresh = False
         paths = self._library_paths()
         self.library_grid.clear()
@@ -451,6 +517,16 @@ class LibraryWorkflowMixin:
             if has_upscaled:
                 tooltip += "\nUpscaled version available"
             item.setToolTip(tooltip)
+            try:
+                file_stat = path.stat()
+                signature = (
+                    file_stat.st_mtime_ns,
+                    file_stat.st_size,
+                    has_upscaled,
+                )
+            except OSError:
+                signature = None
+            item.setData(Qt.ItemDataRole.UserRole + 1, signature)
             self.library_grid.addItem(item)
             if select_path and os.path.normcase(str(path)) == os.path.normcase(str(select_path)):
                 selected_row = row
@@ -464,6 +540,202 @@ class LibraryWorkflowMixin:
         elif not paths:
             self._show_library_details(None, None)
         self._filter_library_grid(self.library_search.text())
+
+    def refresh_library(self):
+        if self._library_refresh_active:
+            return
+        if self._library_import_active:
+            self.library_status.setText(
+                "Wait for the current image import to finish before refreshing."
+            )
+            return
+
+        previous_signatures = {}
+        for index in range(self.library_grid.count()):
+            item = self.library_grid.item(index)
+            signature = item.data(Qt.ItemDataRole.UserRole + 1)
+            if signature is not None:
+                previous_signatures[
+                    _library_path_key(item.data(Qt.ItemDataRole.UserRole))
+                ] = signature
+
+        self._library_refresh_active = True
+        self._library_refresh_repeat = False
+        self.library_refresh_button.setText("Refreshing...")
+        self.library_refresh_button.setEnabled(False)
+        self.library_import_button.setEnabled(False)
+        self.limitless_fetch_button.setEnabled(False)
+        self.settings_library_choose_button.setEnabled(False)
+        self.library_status.setText("Refreshing library...")
+        root = self.card_library.root
+
+        def scan():
+            try:
+                entries = _scan_library_for_refresh(root, previous_signatures)
+            except OSError as error:
+                self._library_refresh_events.put(("failed", error))
+            else:
+                self._library_refresh_events.put(("finished", entries))
+
+        self._library_refresh_thread = threading.Thread(target=scan, daemon=True)
+        self._library_refresh_thread.start()
+        self._library_refresh_timer.start(50)
+
+    def poll_library_refresh(self):
+        while True:
+            try:
+                event, value = self._library_refresh_events.get_nowait()
+            except queue.Empty:
+                return
+            if event == "failed":
+                self._finish_library_refresh()
+                self.library_status.setText("Library refresh failed: {}".format(value))
+                QMessageBox.critical(
+                    self,
+                    "Could not refresh library",
+                    str(value),
+                )
+                self._schedule_pending_decklist_sync()
+                return
+            if event == "finished":
+                old_paths = {
+                    _library_path_key(
+                        self.library_grid.item(index).data(
+                            Qt.ItemDataRole.UserRole
+                        )
+                    )
+                    for index in range(self.library_grid.count())
+                }
+                new_paths = {
+                    _library_path_key(path)
+                    for path, _signature, _thumbnail in value
+                }
+                added = len(new_paths - old_paths)
+                removed = len(old_paths - new_paths)
+                self._apply_library_refresh(value)
+                self.library_status.setText(
+                    "Library refreshed: {} added, {} removed.".format(
+                        added, removed
+                    )
+                )
+                repeat = self._library_refresh_repeat
+                self._finish_library_refresh()
+                self._schedule_pending_decklist_sync()
+                if repeat:
+                    QTimer.singleShot(0, self.refresh_library)
+                return
+
+    def _finish_library_refresh(self):
+        self._library_refresh_timer.stop()
+        self._library_refresh_active = False
+        self.library_refresh_button.setText("Refresh library")
+        self.library_refresh_button.setEnabled(True)
+        self.library_import_button.setEnabled(True)
+        self.limitless_fetch_button.setEnabled(True)
+        self.settings_library_choose_button.setEnabled(True)
+
+    def _apply_library_refresh(self, entries):
+        self._library_grid_needs_refresh = False
+        existing_items = {}
+        selected_paths = set()
+        for index in range(self.library_grid.count()):
+            item = self.library_grid.item(index)
+            path = item.data(Qt.ItemDataRole.UserRole)
+            key = _library_path_key(path)
+            existing_items[key] = item
+            if item.isSelected():
+                selected_paths.add(key)
+        current_path = self._current_library_path()
+        current_key = _library_path_key(current_path) if current_path else None
+        new_paths = {
+            _library_path_key(path)
+            for path, _signature, _thumbnail in entries
+        }
+
+        self.library_grid.setUpdatesEnabled(False)
+        blocker = QSignalBlocker(self.library_grid)
+        try:
+            for row in range(self.library_grid.count() - 1, -1, -1):
+                item = self.library_grid.item(row)
+                key = _library_path_key(item.data(Qt.ItemDataRole.UserRole))
+                if key not in new_paths:
+                    self.library_grid.takeItem(row)
+                    existing_items.pop(key, None)
+
+            for path, signature, thumbnail in entries:
+                key = _library_path_key(path)
+                item = existing_items.get(key)
+                has_upscaled = signature[2]
+                if item is None:
+                    item = QListWidgetItem(path.name)
+                    item.setData(Qt.ItemDataRole.UserRole, str(path))
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter)
+                    self._insert_library_item(item, path)
+                if item.data(Qt.ItemDataRole.UserRole + 1) != signature:
+                    self._set_library_item_thumbnail(item, thumbnail, has_upscaled)
+                    item.setToolTip(
+                        str(path)
+                        + ("\nUpscaled version available" if has_upscaled else "")
+                    )
+                    item.setData(Qt.ItemDataRole.UserRole + 1, signature)
+                item.setSelected(key in selected_paths)
+                existing_items[key] = item
+
+            current_item = existing_items.get(current_key)
+            if current_item is None and self.library_grid.count():
+                current_item = self.library_grid.item(0)
+            if current_item is None:
+                self.library_grid.setCurrentRow(-1)
+            else:
+                self.library_grid.setCurrentItem(
+                    current_item,
+                    QItemSelectionModel.SelectionFlag.NoUpdate,
+                )
+        finally:
+            del blocker
+            self.library_grid.setUpdatesEnabled(True)
+            self.library_grid.viewport().update()
+
+        self.library_count.setText(
+            "{} card{}".format(
+                len(entries),
+                "" if len(entries) == 1 else "s",
+            )
+        )
+        self._filter_library_grid(self.library_search.text())
+        self._show_library_details(self.library_grid.currentItem(), None)
+
+    def _insert_library_item(self, item, path):
+        key = (path.name.casefold(), str(path).casefold())
+        low = 0
+        high = self.library_grid.count()
+        while low < high:
+            middle = (low + high) // 2
+            current = self.library_grid.item(middle)
+            current_path = current.data(Qt.ItemDataRole.UserRole)
+            current_key = (current.text().casefold(), str(current_path).casefold())
+            if current_key < key:
+                low = middle + 1
+            else:
+                high = middle
+        self.library_grid.insertItem(low, item)
+
+    def _set_library_item_thumbnail(self, item, thumbnail, has_upscaled):
+        if thumbnail is None:
+            item.setIcon(QIcon())
+            return
+        rgba = thumbnail.convert("RGBA")
+        qimage = QImage(
+            rgba.tobytes("raw", "RGBA"),
+            rgba.width,
+            rgba.height,
+            rgba.width * 4,
+            QImage.Format.Format_RGBA8888,
+        ).copy()
+        pixmap = QPixmap.fromImage(qimage)
+        if has_upscaled:
+            self._draw_upscaled_badge(pixmap)
+        item.setIcon(QIcon(pixmap))
 
     def _filter_library_grid(self, query):
         if not hasattr(self, "library_grid"):
@@ -550,6 +822,11 @@ class LibraryWorkflowMixin:
         menu.exec(self.library_grid.viewport().mapToGlobal(position))
 
     def delete_selected_library_images(self):
+        if self._library_refresh_active:
+            self.library_status.setText(
+                "Wait for the library refresh to finish before deleting images."
+            )
+            return
         paths = self._selected_library_paths()
         if not paths:
             return
@@ -717,6 +994,11 @@ class LibraryWorkflowMixin:
     def add_library_images(self, paths):
         if not paths:
             return
+        if self._library_refresh_active:
+            self.library_status.setText(
+                "Wait for the library refresh to finish before importing images."
+            )
+            return
         try:
             added = self.card_library.add_manual_images([Path(path) for path in paths])
         except OSError as error:
@@ -730,7 +1012,7 @@ class LibraryWorkflowMixin:
         )
 
     def choose_library_folder(self):
-        if self._library_import_active:
+        if self._library_import_active or self._library_refresh_active:
             return
         folder = QFileDialog.getExistingDirectory(
             self,
@@ -1148,6 +1430,10 @@ class LibraryWorkflowMixin:
         self._decklist_sync_timer.stop()
         if record_undo is None:
             record_undo = not getattr(self, "_loading_project", False)
+        if self._library_refresh_active:
+            self._decklist_sync_pending = True
+            self._decklist_sync_pending_record_undo = record_undo
+            return
         if self._library_import_active:
             self._decklist_sync_pending = True
             self._decklist_sync_pending_record_undo = record_undo
@@ -1362,5 +1648,7 @@ class LibraryWorkflowMixin:
         self._library_import_cancel.set()
         if self._library_import_timer is not None:
             self._library_import_timer.stop()
+        if self._library_refresh_timer is not None:
+            self._library_refresh_timer.stop()
         if self._decklist_sync_timer is not None:
             self._decklist_sync_timer.stop()

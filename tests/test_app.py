@@ -2035,6 +2035,29 @@ class DesktopAppTests(unittest.TestCase):
         self.window._refresh_library_grid()
         self.assertEqual(self.window.library_count.text(), "2 cards")
 
+    def test_refresh_library_button_detects_external_additions_and_deletions(self):
+        originals = self.window.card_library.root / "Other" / "originals"
+        external_image = originals / "external-card.png"
+        Image.new("RGB", (120, 160), "blue").save(external_image)
+
+        self.window.library_refresh_button.click()
+        self.wait_until(
+            lambda: self.window.library_count.text() == "1 card"
+            and self.window.library_refresh_button.isEnabled()
+        )
+        self.assertEqual(
+            self.window.library_grid.item(0).data(Qt.ItemDataRole.UserRole),
+            str(external_image),
+        )
+
+        external_image.unlink()
+        self.window.library_refresh_button.click()
+        self.wait_until(
+            lambda: self.window.library_count.text() == "0 cards"
+            and self.window.library_refresh_button.isEnabled()
+        )
+        self.assertEqual(self.window.library_grid.count(), 0)
+
     def test_library_thumbnail_marks_only_available_upscaled_images(self):
         source = self.make_card("badge-card.png")
         original = self.window.card_library.add_manual_images([Path(source.path)])[0]
