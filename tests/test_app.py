@@ -222,7 +222,7 @@ class DesktopAppTests(unittest.TestCase):
         restarted.close()
 
     def test_energy_variant_dropdown_maps_decklist_cards(self):
-        self.assertEqual(self.window.energy_variant_combo.currentData(), "HS")
+        self.assertIsNone(self.window.energy_variant_combo.currentData())
         entries = self.window._parse_arranger_decklist(
             "2 Basic Grass Energy SVE 1\n"
             "1 Basic Darkness Energy SVE 7\n"
