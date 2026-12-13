@@ -911,6 +911,12 @@ class UIMixin:
             "partial_cut_marks",
             self.settings["partial_cut_marks"],
         )
+        self._check_row(
+            print_form,
+            "Green cut marks on all cards",
+            "all_card_cut_marks",
+            self.settings["all_card_cut_marks"],
+        )
         self._check_row(print_form, "Sort by name", "sort_by_name", self.settings["sort_by_name"])
         self._check_row(print_form, "Debug mode", "debug_mode", self.settings["debug_mode"])
         layout.addWidget(print_group)

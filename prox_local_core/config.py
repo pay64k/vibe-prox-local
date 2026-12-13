@@ -45,6 +45,7 @@ DEFAULTS = {
     "cut_lines": True,
     "cut_line_width": 10,
     "partial_cut_marks": True,
+    "all_card_cut_marks": False,
     "sort_by_name": False,
     "debug_mode": False,
 }

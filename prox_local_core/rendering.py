@@ -311,9 +311,14 @@ def render_page(settings, layout, page_items, dpi=96, is_preview=False, image_ca
             trim_sides[2] and trim_sides[1],
             trim_sides[2] and trim_sides[3],
         )
-        if settings.get("partial_cut_marks", False):
+        if (
+            settings.get("partial_cut_marks", False)
+            or settings.get("all_card_cut_marks", False)
+        ):
             mark_width = _cut_mark_width(settings, dpi, is_preview)
             offset = max(1, (mark_width + 1) // 2)
+            if settings.get("all_card_cut_marks", False):
+                corner_marks = (True, True, True, True)
             partial_marks.append(
                 (
                     (x - offset, y - offset, x + card_w + offset, y + card_h + offset),
