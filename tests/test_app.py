@@ -2089,14 +2089,20 @@ class DesktopAppTests(unittest.TestCase):
         )
         self.assertIn("Original", self.window.library_preview_indicator.text())
         self.assertTrue(self.window.library_preview_next.isEnabled())
+        self.window.library_zoom_in_button.click()
+        self.window.library_zoom_in_button.click()
+        zoom_factor = self.window.library_preview._zoom_factor
         self.window.library_preview_next.click()
+        self.assertEqual(self.window.library_preview._zoom_factor, zoom_factor)
         self.assertIn(Engine.AI_ULTRASHARP.value, self.window.library_preview_indicator.text())
         self.window.library_preview_next.click()
+        self.assertEqual(self.window.library_preview._zoom_factor, zoom_factor)
         self.assertIn(
             Engine.AI_SPAN_HFA2K_2X.value,
             self.window.library_preview_indicator.text(),
         )
         self.window.library_preview_next.click()
+        self.assertEqual(self.window.library_preview._zoom_factor, zoom_factor)
         self.assertIn("Original", self.window.library_preview_indicator.text())
         self.window.library_preview_previous.click()
         self.assertIn(

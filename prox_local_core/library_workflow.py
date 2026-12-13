@@ -76,10 +76,11 @@ class ResizableImagePreview(ZoomPanMixin, QWidget):
     def pixmap(self):
         return self._display_pixmap
 
-    def set_source_pixmap(self, pixmap):
+    def set_source_pixmap(self, pixmap, preserve_zoom=False):
         self._source_pixmap = pixmap
         self._zoom_has_content = not pixmap.isNull()
-        self.reset_zoom()
+        if not preserve_zoom or pixmap.isNull():
+            self.reset_zoom()
         self._update_scaled_pixmap()
 
     def resizeEvent(self, event):
@@ -611,9 +612,9 @@ class LibraryWorkflowMixin:
         self._library_preview_index = (
             self._library_preview_index + step
         ) % len(self._library_preview_paths)
-        self._update_library_preview()
+        self._update_library_preview(preserve_zoom=True)
 
-    def _update_library_preview(self):
+    def _update_library_preview(self, preserve_zoom=False):
         count = len(self._library_preview_paths)
         if not count:
             self.library_preview.set_source_pixmap(QPixmap())
@@ -631,7 +632,10 @@ class LibraryWorkflowMixin:
             label = path.stem
         else:
             self.library_preview.setText("")
-            self.library_preview.set_source_pixmap(pixmap)
+            self.library_preview.set_source_pixmap(
+                pixmap,
+                preserve_zoom=preserve_zoom,
+            )
             if self._library_preview_index == 0:
                 label = "Original"
             else:
