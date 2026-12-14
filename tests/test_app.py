@@ -37,6 +37,27 @@ from prox_local_core.upscaler.image_engine import (
 from prox_local_core.splitters import RoundedSplitter
 
 
+class LauncherArgvTests(unittest.TestCase):
+    def test_project_path_from_argv_finds_existing_project(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            project = Path(temp_dir) / "deck.proxlocal.json"
+            project.write_text("{}", encoding="utf-8")
+            self.assertEqual(
+                prox_local.project_path_from_argv(["--flag", str(project)]),
+                str(project),
+            )
+
+    def test_project_path_from_argv_ignores_missing_and_non_project_paths(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            image = Path(temp_dir) / "card.png"
+            image.write_text("not a project", encoding="utf-8")
+            self.assertIsNone(prox_local.project_path_from_argv([]))
+            self.assertIsNone(prox_local.project_path_from_argv([str(image)]))
+            self.assertIsNone(
+                prox_local.project_path_from_argv([str(Path(temp_dir) / "missing.proxlocal.json")])
+            )
+
+
 class DesktopAppTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

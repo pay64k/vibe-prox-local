@@ -42,7 +42,9 @@ With Just installed, `just run` installs the runtime dependencies first, then la
 
 The release version is stored in [VERSION](VERSION). On Windows, run `just build` to install runtime and build dependencies, then package the app with PyInstaller. The build runs `just init` first and includes the version in the release folder and executable name, such as `dist/ProxLocal-1.0.0/ProxLocal-1.0.0.exe`. The branded three-card logo is included in the app and embedded as the executable icon.
 
-To publish a release, push a tag matching the version with a `v` prefix (for example, `v1.0.0`). GitHub Actions checks that the tag matches `VERSION`, runs the tests, builds the Windows executable, and attaches a zip of the packaged app to the GitHub Release.
+To create the Windows installer, install Inno Setup 6 (`winget install --id JRSoftware.InnoSetup`) and run `just installer`. It runs `just build`, then compiles [installer.iss](installer.iss) into `dist/ProxLocal-<version>-Setup.exe`. The installer is per-user (no administrator rights needed), installs to `%LOCALAPPDATA%\Programs\ProxLocal`, adds Start Menu and optional desktop shortcuts, and associates `.proxlocal.json` project files so double-clicking a project opens it in Prox Local. Pull-request workflows compile the installer against the test build as a check, and releases publish the installer executable alongside the zip.
+
+To publish a release, push a tag matching the version with a `v` prefix (for example, `v1.0.0`). GitHub Actions checks that the tag matches `VERSION`, runs the tests, builds the Windows executable, and attaches a zip of the packaged app and the `ProxLocal-<version>-Setup.exe` installer to the GitHub Release.
 
 ## Tests
 

@@ -35,3 +35,28 @@ jobs:
             --add-data "assets;assets" `
             --add-data "VERSION;." `
             --collect-all tkinterdnd2 prox_local.py
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) {
+            foreach ($candidate in @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe")) {
+              if (Test-Path -LiteralPath $candidate) { $iscc = $candidate; break }
+            }
+          }
+          if (-not $iscc) { throw "ISCC.exe (Inno Setup 6) was not found" }
+          & $iscc "/DAppVersion=$version" "/DAppExeName=ProxLocal-Test-$version.exe" "/DSourceDir=dist/ProxLocal-Test-$version" installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer-test
+          path: dist/ProxLocal-*-Setup.exe
+          if-no-files-found: error
