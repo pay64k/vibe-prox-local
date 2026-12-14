@@ -716,6 +716,7 @@ class UIMixin:
         self._update_ai_install_status()
 
     def show_settings(self):
+        self._update_ai_install_status()
         self.library_root_label.setText(str(self.card_library.root))
         self.settings_dialog.show()
         self.settings_dialog.raise_()
@@ -736,6 +737,7 @@ class UIMixin:
             return
         self.default_upscale_engine = engine
         self.upscale_engine_name.setText(engine.display_name)
+        self._update_ai_install_status()
         self._update_upscale_engine_hint(index)
         defaults = [
             (card, self.default_upscaled_path_for(card.path))

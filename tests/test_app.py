@@ -2488,30 +2488,57 @@ class DesktopAppTests(unittest.TestCase):
             "@local 1 {}".format(json.dumps(os.path.abspath(original))),
         )
 
-    def test_missing_cpu_ai_dialog_opens_settings(self):
+    def test_upscale_button_shows_ai_engine_missing_until_installed(self):
+        with patch(
+            "prox_local_core.upscaler_workflow.is_runtime_installed",
+            return_value=False,
+        ):
+            self.window._refresh_upscale_queue()
+            self.assertEqual(
+                self.window.upscale_start_button.text(),
+                "AI engine missing — click to install",
+            )
+            self.assertTrue(self.window.upscale_start_button.isEnabled())
+
+        with patch(
+            "prox_local_core.upscaler_workflow.is_runtime_installed",
+            return_value=True,
+        ):
+            self.window._refresh_upscale_queue()
+            self.assertEqual(
+                self.window.upscale_start_button.text(),
+                "Upscale queued images",
+            )
+            self.assertFalse(self.window.upscale_start_button.isEnabled())
+
+            image = self.make_card("needs-ai.png")
+            self.window.queue_upscale_paths([image.path])
+            self.assertTrue(self.window.upscale_start_button.isEnabled())
+
+    def test_missing_ai_engine_button_opens_settings_and_installs(self):
         image = self.make_card("needs-ai.png")
         self.window.queue_upscale_paths([image.path])
         self.window.default_upscale_engine = Engine.AI_GENERAL
 
-        def click_open_settings():
-            dialog = self.qt_app.activeModalWidget()
-            self.assertIsInstance(dialog, QMessageBox)
-            self.assertIn("in Settings", dialog.text())
-            open_settings_button = next(
-                button
-                for button in dialog.buttons()
-                if button.text() == "Open settings"
-            )
-            open_settings_button.click()
-
-        QTimer.singleShot(0, click_open_settings)
         with patch(
             "prox_local_core.upscaler_workflow.is_runtime_installed",
             return_value=False,
-        ), patch.object(self.window, "show_settings") as show_settings:
-            self.window.start_upscale_queue()
+        ), patch.object(self.window, "show_settings") as show_settings, patch(
+            "prox_local_core.upscaler_workflow.install_runtime",
+            return_value="/fake/ai/runtime",
+        ) as install_runtime, patch.object(
+            QMessageBox, "question"
+        ) as question:
+            self.window.upscale_start_button.click()
+            self.wait_until(lambda: not self.window._upscale_installing)
+            show_settings.assert_called_once_with()
+            question.assert_not_called()
+            install_runtime.assert_called_once()
 
-        show_settings.assert_called_once_with()
+        self.assertEqual(
+            self.window.upscale_status.text(),
+            "CPU AI engine installed and ready.",
+        )
 
     def test_upscale_elapsed_time_uses_minutes_and_seconds(self):
         self.assertEqual(self.window._elapsed_for_state({"elapsed": 0}), "0m00s")
