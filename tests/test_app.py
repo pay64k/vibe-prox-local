@@ -258,8 +258,8 @@ class DesktopAppTests(unittest.TestCase):
                 for entry in entries
             ],
             [
-                (DeckCard(2, "Grass Energy", "HS", "115"), 2),
-                (DeckCard(1, "Darkness Energy", "HS", "121"), 1),
+                (DeckCard(2, "Basic Grass Energy", "SVE", "1"), 2),
+                (DeckCard(1, "Basic Darkness Energy", "SVE", "7"), 1),
                 (DeckCard(1, "Special Darkness Energy", "PRE", "15"), 1),
             ],
         )
@@ -270,6 +270,25 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(
             unmodified[0]["value"],
             DeckCard(2, "Basic Grass Energy", "SVE", "1"),
+        )
+        self.window.energy_variant_combo.setCurrentIndex(
+            self.window.energy_variant_combo.findData("HS")
+        )
+        hs_entries = self.window._parse_arranger_decklist(
+            "2 Basic Grass Energy SVE 1\n"
+            "1 Basic Darkness Energy SVE 7\n"
+            "1 Special Darkness Energy PRE 15\n"
+        )
+        self.assertEqual(
+            [
+                (entry["value"], entry["quantity"])
+                for entry in hs_entries
+            ],
+            [
+                (DeckCard(2, "Grass Energy", "HS", "115"), 2),
+                (DeckCard(1, "Darkness Energy", "HS", "121"), 1),
+                (DeckCard(1, "Special Darkness Energy", "PRE", "15"), 1),
+            ],
         )
         self.window.energy_variant_combo.setCurrentIndex(
             self.window.energy_variant_combo.findData("Full Bling")
@@ -320,6 +339,14 @@ class DesktopAppTests(unittest.TestCase):
         Image.new("RGB", (500, 700), "red").save(hs_path)
         Image.new("RGB", (500, 700), "red").save(mee_path)
 
+        self.assertEqual(
+            self.window._deck_card_for_path(mee_path),
+            DeckCard(1, "Basic L Energy", "MEE", "4"),
+        )
+
+        self.window.energy_variant_combo.setCurrentIndex(
+            self.window.energy_variant_combo.findData("HS")
+        )
         hs_card = self.window._deck_card_for_path(hs_path)
         mee_card = self.window._deck_card_for_path(mee_path)
         self.assertEqual(hs_card, DeckCard(1, "Lightning Energy", "HS", "118"))
