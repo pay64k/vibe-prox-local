@@ -1,5 +1,15 @@
 # Prox Local
 
+### Screenshots
+
+| Library | Upscale |
+| --- | --- |
+| ![Prox Local Library tab with card grid and single-card preview](./screenshots/library.png) | ![Prox Local Upscale tab with the AI upscale queue](./screenshots/upscale.png) |
+| *Browse the card library grid and preview the selected card, cycling through original and upscaled variants.* | *Queue images for local CPU AI upscaling and track per-image progress.* |
+| Arrange | Export |
+| ![Prox Local Arrange tab with the print-sheet preview and card table](./screenshots/arrange.png) | ![Prox Local Export tab with tinted sheet preview and PDF export controls](./screenshots/export.png) |
+| *Arrange cards on the printable sheet, drag them between slots, and pick each card's upscale model.* | *Preview the CMYK tint exactly as exported and print the sheet to PDF.* |
+
 Prox Local is a PySide6 desktop application for arranging local card images into print-ready PDF sheets. It runs on your computer and does not require a web service.
 
 - Import local images with the Library's **Import local images** button or drop image files onto the Library workspace. Files dropped elsewhere are not imported. In Arrange → Cards, manage cards and drag them in the preview to reorder them.
@@ -24,8 +34,6 @@ Prox Local is a PySide6 desktop application for arranging local card images into
 - Work through the Upscale queue on the left with progress and queue controls on the right. Choose the default engine and install CPU AI from **Settings**; if CPU AI is not installed yet, the upscale button reads **AI engine missing — click to install** and clicking it opens Settings and starts the installation. Arrange keeps its print preview left and card/page/project controls right; the Export tab keeps its preview left and tint/export controls right.
 - Add Library images to the decklist and choose each card's upscaled model in the **Upscaled** table column in Arrange. The **Pixels** column reflects the dimensions of the selected original or upscale. The selection is shown per card, saved with the project, and used in previews and exports; choose **Original** to use the source image. Missing upscales can be queued from Arrange. Drag cards between the sheet's grid slots; dropping onto another card swaps slots, while dropping onto an empty slot moves the card there. Use **Reset all card positions** to restore grid placement.
 - Review the print-sheet preview in either Arrange or Export, scrolling over it to change sheets. Hold Ctrl while scrolling over the Export or Library image preview to zoom; the Export tab also supports scrolling between sheets without Ctrl. Both previews have Zoom in, Zoom out, and Reset zoom controls; drag a zoomed image with the mouse to pan. The Export preview shows the selected CMYK tint and optional values footer as they will appear on the exported PDF. Tint is on by default, while printing slider values is off by default; saved presets are supported.
-
-![Prox Local main app showing the card library and print preview](./screenshots/main-app.png)
 
 ## Run
 
