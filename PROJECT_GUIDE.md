@@ -13,7 +13,7 @@ Launch with `py -3.15 prox_local.py` or `start.bat`; with Just installed, `just 
 - `prox_local.py`: PySide6 desktop launcher and compatibility exports.
 - `prox_local_core/app.py`: Qt main window, application state, shortcuts, saved window/splitter geometry, and composition of workflow mixins.
 - `prox_local_core/config.py`: app name/version, defaults, card and paper dimensions, grid layout, and position validation. The root `VERSION` file is the single release-version source and is included in PyInstaller builds.
-- `.github/workflows/release.yml`: pull requests run tests and build the Windows executable; a matching `v<VERSION>` tag additionally packages it and publishes a GitHub Release.
+- `.github/workflows/release.yml`: pull requests run tests and build the Windows executable; a matching `v<VERSION>` tag additionally packages it and publishes a GitHub Release. All PyInstaller builds bundle the complete `assets/` directory, which the app loads from the bundle at runtime.
 - `prox_local_core/ui.py`, `theme.py`: PySide6 widgets, the persistent app header/console, and the fixed dark theme. The shared Prox Local logo and workflow navigation SVG assets are in `assets/`.
 - `prox_local_core/splitters.py`: resizable panel splitters with rounded, custom-painted handles.
 - `prox_local_core/preview.py`: Qt preview widget, rendering jobs, caching, scrolling, hit testing, and card dragging.

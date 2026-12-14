@@ -31,5 +31,7 @@ jobs:
           $version = (Get-Content VERSION -Raw).Trim()
           python -m PyInstaller --noconfirm --clean --windowed `
             --name "ProxLocal-Test-$version" `
+            --icon "assets/prox_local.ico" `
+            --add-data "assets;assets" `
             --add-data "VERSION;." `
             --collect-all tkinterdnd2 prox_local.py
