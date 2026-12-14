@@ -187,8 +187,9 @@ class CardLibraryTests(unittest.TestCase):
             root = Path(directory) / "Cards"
 
             self.assertIsNone(load_library_root(config))
-            self.assertEqual(load_default_upscale_engine(config), Engine.AI_GENERAL)
+            self.assertEqual(load_default_upscale_engine(config), Engine.AI_SPAN)
             save_library_root(root, config)
+            self.assertEqual(load_default_upscale_engine(config), Engine.AI_SPAN)
             save_default_upscale_engine(Engine.AI_ULTRASHARP, config)
 
             self.assertEqual(load_library_root(config), root)

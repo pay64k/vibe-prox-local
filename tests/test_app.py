@@ -1614,6 +1614,7 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(len(self.window.cards), 3)
 
     def test_arranger_selects_and_displays_upscale_per_card(self):
+        self.window.default_upscale_engine = Engine.AI_GENERAL
         source = self.make_card("select-upscale.png")
         original = self.window.card_library.add_manual_images([Path(source.path)])[0]
         ultra_output = self.window.card_library.output_path_for(
