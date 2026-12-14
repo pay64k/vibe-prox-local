@@ -212,6 +212,10 @@ class UpscalerWorkflowMixin:
     def start_upscale_queue(self):
         if self._upscale_worker_is_running():
             return
+        if self._ai_engine_missing():
+            self.show_settings()
+            self._begin_ai_installation(confirm=False)
+            return
         pending = [
             path
             for path in self._upscale_queue_paths
@@ -222,27 +226,6 @@ class UpscalerWorkflowMixin:
             self.upscale_status.setText("There are no queued images to process.")
             return
         engine = self.default_upscale_engine
-        if (
-            engine in AI_MODELS
-            or engine in REAL_CUGAN_MODELS
-            or engine in SPANDREL_MODELS
-        ) and not is_runtime_installed():
-            dialog = QMessageBox(
-                QMessageBox.Icon.Warning,
-                "CPU AI is not installed",
-                "Install the local CPU AI runtime in Settings before choosing an AI engine.",
-                QMessageBox.StandardButton.Close,
-                self,
-            )
-            open_settings_button = dialog.addButton(
-                "Open settings",
-                QMessageBox.ButtonRole.AcceptRole,
-            )
-            dialog.setDefaultButton(open_settings_button)
-            dialog.exec()
-            if dialog.clickedButton() is open_settings_button:
-                self.show_settings()
-            return
 
         self._upscale_cancel.clear()
         for path in pending:
@@ -495,8 +478,35 @@ class UpscalerWorkflowMixin:
         value = self.upscale_engine.itemData(index)
         self.upscale_engine_hint.setText(descriptions.get(value, "Choose an image engine."))
 
+    def _ai_engine_missing(self, installed=None):
+        engine = self.default_upscale_engine
+        if (
+            engine not in AI_MODELS
+            and engine not in REAL_CUGAN_MODELS
+            and engine not in SPANDREL_MODELS
+        ):
+            return False
+        return not (is_runtime_installed() if installed is None else installed)
+
     def _update_ai_install_status(self):
         installed = is_runtime_installed()
+        if hasattr(self, "upscale_start_button"):
+            if self._upscale_installing:
+                self.upscale_start_button.setText("Installing CPU AI…")
+                self.upscale_start_button.setEnabled(False)
+            elif self._ai_engine_missing(installed):
+                self.upscale_start_button.setText(
+                    "AI engine missing — click to install"
+                )
+                self.upscale_start_button.setEnabled(
+                    not self._upscale_worker_is_running()
+                )
+            else:
+                self.upscale_start_button.setText("Upscale queued images")
+                self.upscale_start_button.setEnabled(
+                    bool(self._upscale_queue_paths)
+                    and not self._upscale_worker_is_running()
+                )
         if hasattr(self, "install_ai_button"):
             if self._upscale_installing:
                 self.install_ai_button.setText("Installing CPU AI…")
@@ -517,10 +527,13 @@ class UpscalerWorkflowMixin:
             )
 
     def install_upscale_ai(self):
+        self._begin_ai_installation(confirm=True)
+
+    def _begin_ai_installation(self, confirm=True):
         if self._upscale_worker_is_running() or is_runtime_installed():
             self._update_ai_install_status()
             return
-        if QMessageBox.question(
+        if confirm and QMessageBox.question(
             self,
             "Install CPU AI engine",
             "Install local CPU runtimes and download the Real-ESRGAN, Real-CUGAN, UltraSharp, "

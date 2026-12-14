@@ -12,7 +12,7 @@ import shutil
 from PIL import Image
 
 from .decklist import DeckCard, normalize_set_code
-from .image_engine import Engine, UPSCALE_ENGINE_METADATA_KEY
+from .image_engine import DEFAULT_UPSCALE_ENGINE, Engine, UPSCALE_ENGINE_METADATA_KEY
 from .limitless_import import fetch_card_image
 
 
@@ -201,10 +201,10 @@ def save_library_root(root: Path, config_path: Path | None = None) -> None:
 def load_default_upscale_engine(config_path: Path | None = None) -> Engine:
     config_path = config_path or _library_config_path()
     if not config_path.is_file():
-        return Engine.AI_GENERAL
+        return DEFAULT_UPSCALE_ENGINE
     try:
         value = _read_library_config(config_path).get(
-            "default_upscale_engine", Engine.AI_GENERAL.value
+            "default_upscale_engine", DEFAULT_UPSCALE_ENGINE.value
         )
         return Engine(value)
     except (OSError, TypeError, ValueError) as error:

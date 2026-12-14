@@ -34,6 +34,7 @@ from prox_local_core.upscaler.image_engine import (
     Engine,
     UPSCALE_ENGINE_METADATA_KEY,
 )
+from prox_local_core.preview import logical_pixmap_size
 from prox_local_core.splitters import RoundedSplitter
 
 
@@ -258,8 +259,8 @@ class DesktopAppTests(unittest.TestCase):
                 for entry in entries
             ],
             [
-                (DeckCard(2, "Grass Energy", "HS", "115"), 2),
-                (DeckCard(1, "Darkness Energy", "HS", "121"), 1),
+                (DeckCard(2, "Basic Grass Energy", "SVE", "1"), 2),
+                (DeckCard(1, "Basic Darkness Energy", "SVE", "7"), 1),
                 (DeckCard(1, "Special Darkness Energy", "PRE", "15"), 1),
             ],
         )
@@ -270,6 +271,25 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(
             unmodified[0]["value"],
             DeckCard(2, "Basic Grass Energy", "SVE", "1"),
+        )
+        self.window.energy_variant_combo.setCurrentIndex(
+            self.window.energy_variant_combo.findData("HS")
+        )
+        hs_entries = self.window._parse_arranger_decklist(
+            "2 Basic Grass Energy SVE 1\n"
+            "1 Basic Darkness Energy SVE 7\n"
+            "1 Special Darkness Energy PRE 15\n"
+        )
+        self.assertEqual(
+            [
+                (entry["value"], entry["quantity"])
+                for entry in hs_entries
+            ],
+            [
+                (DeckCard(2, "Grass Energy", "HS", "115"), 2),
+                (DeckCard(1, "Darkness Energy", "HS", "121"), 1),
+                (DeckCard(1, "Special Darkness Energy", "PRE", "15"), 1),
+            ],
         )
         self.window.energy_variant_combo.setCurrentIndex(
             self.window.energy_variant_combo.findData("Full Bling")
@@ -320,6 +340,14 @@ class DesktopAppTests(unittest.TestCase):
         Image.new("RGB", (500, 700), "red").save(hs_path)
         Image.new("RGB", (500, 700), "red").save(mee_path)
 
+        self.assertEqual(
+            self.window._deck_card_for_path(mee_path),
+            DeckCard(1, "Basic L Energy", "MEE", "4"),
+        )
+
+        self.window.energy_variant_combo.setCurrentIndex(
+            self.window.energy_variant_combo.findData("HS")
+        )
         hs_card = self.window._deck_card_for_path(hs_path)
         mee_card = self.window._deck_card_for_path(mee_path)
         self.assertEqual(hs_card, DeckCard(1, "Lightning Energy", "HS", "118"))
@@ -1587,6 +1615,7 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(len(self.window.cards), 3)
 
     def test_arranger_selects_and_displays_upscale_per_card(self):
+        self.window.default_upscale_engine = Engine.AI_GENERAL
         source = self.make_card("select-upscale.png")
         original = self.window.card_library.add_manual_images([Path(source.path)])[0]
         ultra_output = self.window.card_library.output_path_for(
@@ -2105,6 +2134,45 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(preview._zoom_factor, 1.0)
         self.assertEqual(preview._pan_offset, QPointF())
 
+    def test_library_preview_scales_to_device_pixel_ratio(self):
+        preview = self.window.library_preview
+        card = self.make_card("dpr-library-preview.png", size=(120, 160))
+        with patch(
+            "prox_local_core.library_workflow.widget_device_pixel_ratio",
+            return_value=2.0,
+        ):
+            preview.set_source_pixmap(QPixmap(card.path))
+            display = preview.pixmap()
+            self.assertEqual(display.devicePixelRatio(), 2.0)
+            expected = preview._zoom_rect(
+                logical_pixmap_size(preview._source_pixmap),
+                preview.contentsRect(),
+                True,
+            )
+            self.assertAlmostEqual(display.width(), expected.width() * 2, delta=1)
+
+    def test_sheet_previews_render_at_device_pixel_ratio(self):
+        self.window.cards = [self.make_card("dpr-sheet-preview.png")]
+        with patch(
+            "prox_local_core.preview.widget_device_pixel_ratio",
+            return_value=2.0,
+        ):
+            self.window.redraw()
+            self.assertEqual(self.window.canvas._pixmap.devicePixelRatio(), 2.0)
+            self.assertEqual(
+                self.window.export_canvas._pixmap.devicePixelRatio(), 2.0
+            )
+            geometry = self.window._preview_geometry
+            self.assertIsNotNone(geometry)
+            self.assertAlmostEqual(
+                self.window.canvas._pixmap.width(), geometry[2] * 2, delta=2
+            )
+            self.assertAlmostEqual(
+                self.window.canvas._logical_pixmap_size().width(),
+                geometry[2],
+                delta=1,
+            )
+
     def test_ctrl_wheel_zooms_library_and_exporter_previews(self):
         self.window.cards = [
             self.make_card("ctrl-wheel-{}.png".format(index), size=(120, 160))
@@ -2461,30 +2529,57 @@ class DesktopAppTests(unittest.TestCase):
             "@local 1 {}".format(json.dumps(os.path.abspath(original))),
         )
 
-    def test_missing_cpu_ai_dialog_opens_settings(self):
+    def test_upscale_button_shows_ai_engine_missing_until_installed(self):
+        with patch(
+            "prox_local_core.upscaler_workflow.is_runtime_installed",
+            return_value=False,
+        ):
+            self.window._refresh_upscale_queue()
+            self.assertEqual(
+                self.window.upscale_start_button.text(),
+                "AI engine missing — click to install",
+            )
+            self.assertTrue(self.window.upscale_start_button.isEnabled())
+
+        with patch(
+            "prox_local_core.upscaler_workflow.is_runtime_installed",
+            return_value=True,
+        ):
+            self.window._refresh_upscale_queue()
+            self.assertEqual(
+                self.window.upscale_start_button.text(),
+                "Upscale queued images",
+            )
+            self.assertFalse(self.window.upscale_start_button.isEnabled())
+
+            image = self.make_card("needs-ai.png")
+            self.window.queue_upscale_paths([image.path])
+            self.assertTrue(self.window.upscale_start_button.isEnabled())
+
+    def test_missing_ai_engine_button_opens_settings_and_installs(self):
         image = self.make_card("needs-ai.png")
         self.window.queue_upscale_paths([image.path])
         self.window.default_upscale_engine = Engine.AI_GENERAL
 
-        def click_open_settings():
-            dialog = self.qt_app.activeModalWidget()
-            self.assertIsInstance(dialog, QMessageBox)
-            self.assertIn("in Settings", dialog.text())
-            open_settings_button = next(
-                button
-                for button in dialog.buttons()
-                if button.text() == "Open settings"
-            )
-            open_settings_button.click()
-
-        QTimer.singleShot(0, click_open_settings)
         with patch(
             "prox_local_core.upscaler_workflow.is_runtime_installed",
             return_value=False,
-        ), patch.object(self.window, "show_settings") as show_settings:
-            self.window.start_upscale_queue()
+        ), patch.object(self.window, "show_settings") as show_settings, patch(
+            "prox_local_core.upscaler_workflow.install_runtime",
+            return_value="/fake/ai/runtime",
+        ) as install_runtime, patch.object(
+            QMessageBox, "question"
+        ) as question:
+            self.window.upscale_start_button.click()
+            self.wait_until(lambda: not self.window._upscale_installing)
+            show_settings.assert_called_once_with()
+            question.assert_not_called()
+            install_runtime.assert_called_once()
 
-        show_settings.assert_called_once_with()
+        self.assertEqual(
+            self.window.upscale_status.text(),
+            "CPU AI engine installed and ready.",
+        )
 
     def test_upscale_elapsed_time_uses_minutes_and_seconds(self):
         self.assertEqual(self.window._elapsed_for_state({"elapsed": 0}), "0m00s")
@@ -2669,3 +2764,18 @@ class DesktopAppTests(unittest.TestCase):
         show_dialog.assert_called_once_with(output)
         with open(output, "rb") as file:
             self.assertTrue(file.read(5).startswith(b"%PDF"))
+
+
+class InstallAITests(unittest.TestCase):
+    @patch("prox_local_core.upscaler.cpu_runtime.install_runtime")
+    def test_install_ai_engines_returns_zero_on_success(self, mock_install):
+        mock_install.return_value = "/fake/ai/runtime"
+        self.assertEqual(prox_local.install_ai_engines(), 0)
+        mock_install.assert_called_once()
+
+    @patch("prox_local_core.upscaler.cpu_runtime.install_runtime")
+    def test_install_ai_engines_returns_nonzero_on_failure(self, mock_install):
+        from prox_local_core.upscaler.cpu_runtime import AIInstallError
+
+        mock_install.side_effect = AIInstallError("boom")
+        self.assertEqual(prox_local.install_ai_engines(), 1)

@@ -35,6 +35,8 @@ class Engine(str, Enum):
         return self.value.removeprefix("AI (").removesuffix(")")
 
 
+DEFAULT_UPSCALE_ENGINE = Engine.AI_SPAN
+
 AI_MODELS = {
     Engine.AI_GENERAL: "realesrgan-x4plus",
     Engine.AI_ANIME: "realesrgan-x4plus-anime",

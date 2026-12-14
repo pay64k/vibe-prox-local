@@ -38,12 +38,32 @@ def project_path_from_argv(arguments):
     return None
 
 
+def install_ai_engines():
+    """Download and install the CPU AI upscale engines without opening the UI."""
+    from prox_local_core.upscaler.cpu_runtime import AIInstallError, install_runtime
+
+    class _Progress:
+        def __call__(self, value):
+            print(f"CPU AI install progress: {value}%", flush=True)
+
+    try:
+        destination = install_runtime(progress=_Progress())
+    except AIInstallError as error:
+        print(f"CPU AI installation failed: {error}", flush=True)
+        return 1
+    print(f"CPU AI engine installed at: {destination}", flush=True)
+    return 0
+
+
 def main():
+    arguments = sys.argv[1:]
+    if "--install-ai" in arguments:
+        return install_ai_engines()
     application = QApplication.instance() or QApplication(sys.argv)
     application.setApplicationName(APP_NAME)
     window = ProxLocalApp()
     window.show()
-    project_path = project_path_from_argv(sys.argv[1:])
+    project_path = project_path_from_argv(arguments)
     if project_path:
         QTimer.singleShot(0, lambda: window._open_project_from(project_path))
     else:
