@@ -51,6 +51,7 @@ VersionInfoCompany={#AppPublisher}
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "installai"; Description: "Download and install CPU AI upscale engines (from GitHub and Hugging Face)"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -68,3 +69,4 @@ Root: HKCU; Subkey: "Software\Classes\ProxLocalProject\shell\open\command"; Valu
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,Prox Local}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExeName}"; Parameters: "--install-ai"; Description: "Install CPU AI upscale engines"; WorkingDir: "{app}"; Flags: skipifsilent; Tasks: installai

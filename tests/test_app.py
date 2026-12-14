@@ -2669,3 +2669,18 @@ class DesktopAppTests(unittest.TestCase):
         show_dialog.assert_called_once_with(output)
         with open(output, "rb") as file:
             self.assertTrue(file.read(5).startswith(b"%PDF"))
+
+
+class InstallAITests(unittest.TestCase):
+    @patch("prox_local_core.upscaler.cpu_runtime.install_runtime")
+    def test_install_ai_engines_returns_zero_on_success(self, mock_install):
+        mock_install.return_value = "/fake/ai/runtime"
+        self.assertEqual(prox_local.install_ai_engines(), 0)
+        mock_install.assert_called_once()
+
+    @patch("prox_local_core.upscaler.cpu_runtime.install_runtime")
+    def test_install_ai_engines_returns_nonzero_on_failure(self, mock_install):
+        from prox_local_core.upscaler.cpu_runtime import AIInstallError
+
+        mock_install.side_effect = AIInstallError("boom")
+        self.assertEqual(prox_local.install_ai_engines(), 1)
