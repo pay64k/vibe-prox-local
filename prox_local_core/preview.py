@@ -1,4 +1,5 @@
 from bisect import bisect_right
+import math
 import os
 import queue
 import threading
@@ -9,9 +10,27 @@ from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
-from .config import Card, MM_PER_INCH, PREVIEW_DPI, card_slot, layout_for
+from .config import Card, MM_PER_INCH, card_slot, layout_for
 from .rendering import card_image_path, render_page
 from .tinting import tint_preview_image
+
+
+MAX_PREVIEW_PIXELS = 16_000_000
+
+
+def widget_device_pixel_ratio(widget):
+    ratio = widget.devicePixelRatioF()
+    return ratio if ratio and ratio > 0 else 1.0
+
+
+def logical_pixmap_size(pixmap):
+    if pixmap.isNull() or pixmap.width() == 0 or pixmap.height() == 0:
+        return QSize()
+    ratio = pixmap.devicePixelRatio() or 1.0
+    return QSize(
+        max(1, round(pixmap.width() / ratio)),
+        max(1, round(pixmap.height() / ratio)),
+    )
 
 
 class ZoomPanMixin:
@@ -159,19 +178,21 @@ class PreviewCanvas(ZoomPanMixin, QWidget):
             QImage.Format.Format_RGBA8888,
         ).copy()
         self._pixmap = QPixmap.fromImage(qimage)
+        self._pixmap.setDevicePixelRatio(widget_device_pixel_ratio(self))
         self._rendered_zoom_factor = render_scale
         self._message = ""
         self._show_empty_hint = item_count == 0
         self._zoom_has_content = True
         self._update_zoom_cursor()
-        x = (self.width() - self._pixmap.width()) // 2
-        y = (self.height() - self._pixmap.height()) // 2
+        logical_size = logical_pixmap_size(self._pixmap)
+        x = (self.width() - logical_size.width()) // 2
+        y = (self.height() - logical_size.height()) // 2
         if self.interactive:
             self.app._preview_geometry = (
                 x,
                 y,
-                self._pixmap.width(),
-                self._pixmap.height(),
+                logical_size.width(),
+                logical_size.height(),
                 layout,
                 item_count,
             )
@@ -191,11 +212,14 @@ class PreviewCanvas(ZoomPanMixin, QWidget):
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         painter.fillRect(self.rect(), getattr(self, "_background", QColor("#12171e")))
         if self._pixmap.isNull():
             painter.setPen(QColor(self.app.colors.get("muted", "#9aa7b8")))
             painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self._message)
             return
+        if abs(self._pixmap.devicePixelRatio() - widget_device_pixel_ratio(self)) > 0.01:
+            self.app.schedule_redraw()
         image_rect = self._zoom_rect(self._logical_pixmap_size(), self.rect(), False)
         painter.drawPixmap(image_rect, self._pixmap, self._pixmap.rect())
         self._paint_drag_feedback(painter, image_rect)
@@ -374,9 +398,10 @@ class PreviewCanvas(ZoomPanMixin, QWidget):
     def _logical_pixmap_size(self):
         if self._pixmap.isNull():
             return QSize()
+        logical_size = logical_pixmap_size(self._pixmap)
         return QSize(
-            max(1, round(self._pixmap.width() / self._rendered_zoom_factor)),
-            max(1, round(self._pixmap.height() / self._rendered_zoom_factor)),
+            max(1, round(logical_size.width() / self._rendered_zoom_factor)),
+            max(1, round(logical_size.height() / self._rendered_zoom_factor)),
         )
 
     def _zoom_changed(self):
@@ -651,18 +676,21 @@ class PreviewMixin:
             summary.setText(count_label)
             canvas_width = max(200, canvas.width())
             canvas_height = max(200, canvas.height())
+            device_pixel_ratio = widget_device_pixel_ratio(canvas)
             preview_size = (
-                max(1, round((canvas_width - 48) * render_scale)),
-                max(1, round((canvas_height - 40) * render_scale)),
+                max(1, round((canvas_width - 48) * render_scale * device_pixel_ratio)),
+                max(1, round((canvas_height - 40) * render_scale * device_pixel_ratio)),
             )
             scale = min(
                 preview_size[0] / layout["page_width"],
                 preview_size[1] / layout["page_height"],
             )
-            preview_dpi = min(
-                PREVIEW_DPI * render_scale,
-                scale * MM_PER_INCH,
-            )
+            preview_dpi = scale * MM_PER_INCH
+            page_pixels = (
+                layout["page_width"] * preview_dpi / MM_PER_INCH
+            ) * (layout["page_height"] * preview_dpi / MM_PER_INCH)
+            if page_pixels > MAX_PREVIEW_PIXELS:
+                preview_dpi *= math.sqrt(MAX_PREVIEW_PIXELS / page_pixels)
             page_cache_key = self._preview_page_key(
                 settings,
                 layout,

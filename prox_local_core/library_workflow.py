@@ -40,7 +40,7 @@ from PySide6.QtWidgets import (
 )
 
 from .config import MAX_CARD_COPIES, Card
-from .preview import ZoomPanMixin
+from .preview import ZoomPanMixin, logical_pixmap_size, widget_device_pixel_ratio
 from .splitters import RoundedSplitter
 from .theme import PRIMARY_COLOR
 from .upscaler.card_library import (
@@ -146,15 +146,20 @@ class ResizableImagePreview(ZoomPanMixin, QWidget):
                 self._text,
             )
             return
+        if abs(
+            self._display_pixmap.devicePixelRatio() - widget_device_pixel_ratio(self)
+        ) > 0.01:
+            self._update_scaled_pixmap()
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         image_rect = self._zoom_rect(
-            self._source_pixmap.size(), self.contentsRect(), True
+            logical_pixmap_size(self._source_pixmap), self.contentsRect(), True
         )
         painter.drawPixmap(image_rect, self._display_pixmap, self._display_pixmap.rect())
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             image_rect = self._zoom_rect(
-                self._source_pixmap.size(), self.contentsRect(), True
+                logical_pixmap_size(self._source_pixmap), self.contentsRect(), True
             )
             if self._begin_pan(event.position().toPoint(), image_rect):
                 event.accept()
@@ -164,7 +169,7 @@ class ResizableImagePreview(ZoomPanMixin, QWidget):
     def mouseMoveEvent(self, event):
         if self._move_pan(
             event.position(),
-            self._source_pixmap.size(),
+            logical_pixmap_size(self._source_pixmap),
             self.contentsRect(),
             True,
         ):
@@ -196,16 +201,22 @@ class ResizableImagePreview(ZoomPanMixin, QWidget):
             self.update()
             return
         image_rect = self._zoom_rect(
-            self._source_pixmap.size(), self.contentsRect(), True
+            logical_pixmap_size(self._source_pixmap), self.contentsRect(), True
         )
         if image_rect.isEmpty():
             self._display_pixmap = QPixmap()
             return
+        device_pixel_ratio = widget_device_pixel_ratio(self)
+        physical_size = QSize(
+            max(1, round(image_rect.width() * device_pixel_ratio)),
+            max(1, round(image_rect.height() * device_pixel_ratio)),
+        )
         self._display_pixmap = self._source_pixmap.scaled(
-            image_rect.size(),
+            physical_size,
             Qt.AspectRatioMode.KeepAspectRatio,
             Qt.TransformationMode.SmoothTransformation,
         )
+        self._display_pixmap.setDevicePixelRatio(device_pixel_ratio)
         self.update()
 
 

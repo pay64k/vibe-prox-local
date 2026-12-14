@@ -34,6 +34,7 @@ from prox_local_core.upscaler.image_engine import (
     Engine,
     UPSCALE_ENGINE_METADATA_KEY,
 )
+from prox_local_core.preview import logical_pixmap_size
 from prox_local_core.splitters import RoundedSplitter
 
 
@@ -2132,6 +2133,45 @@ class DesktopAppTests(unittest.TestCase):
         self.window.library_zoom_reset_button.click()
         self.assertEqual(preview._zoom_factor, 1.0)
         self.assertEqual(preview._pan_offset, QPointF())
+
+    def test_library_preview_scales_to_device_pixel_ratio(self):
+        preview = self.window.library_preview
+        card = self.make_card("dpr-library-preview.png", size=(120, 160))
+        with patch(
+            "prox_local_core.library_workflow.widget_device_pixel_ratio",
+            return_value=2.0,
+        ):
+            preview.set_source_pixmap(QPixmap(card.path))
+            display = preview.pixmap()
+            self.assertEqual(display.devicePixelRatio(), 2.0)
+            expected = preview._zoom_rect(
+                logical_pixmap_size(preview._source_pixmap),
+                preview.contentsRect(),
+                True,
+            )
+            self.assertAlmostEqual(display.width(), expected.width() * 2, delta=1)
+
+    def test_sheet_previews_render_at_device_pixel_ratio(self):
+        self.window.cards = [self.make_card("dpr-sheet-preview.png")]
+        with patch(
+            "prox_local_core.preview.widget_device_pixel_ratio",
+            return_value=2.0,
+        ):
+            self.window.redraw()
+            self.assertEqual(self.window.canvas._pixmap.devicePixelRatio(), 2.0)
+            self.assertEqual(
+                self.window.export_canvas._pixmap.devicePixelRatio(), 2.0
+            )
+            geometry = self.window._preview_geometry
+            self.assertIsNotNone(geometry)
+            self.assertAlmostEqual(
+                self.window.canvas._pixmap.width(), geometry[2] * 2, delta=2
+            )
+            self.assertAlmostEqual(
+                self.window.canvas._logical_pixmap_size().width(),
+                geometry[2],
+                delta=1,
+            )
 
     def test_ctrl_wheel_zooms_library_and_exporter_previews(self):
         self.window.cards = [
