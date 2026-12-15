@@ -27,15 +27,6 @@ class UpscaleImageTests(unittest.TestCase):
             with self.subTest(engine=engine):
                 self.assertTrue(engine.value.startswith("AI ("))
 
-    def test_real_cugan_engines_report_native_scales(self) -> None:
-        self.assertEqual(scale_factor_for_engine(Engine.CUGAN_CONSERVATIVE_2X), 2)
-        self.assertEqual(scale_factor_for_engine(Engine.CUGAN_NO_DENOISE_2X), 2)
-        self.assertEqual(scale_factor_for_engine(Engine.CUGAN_CONSERVATIVE_4X), 4)
-        self.assertEqual(scale_factor_for_engine(Engine.CUGAN_NO_DENOISE_4X), 4)
-        self.assertEqual(scale_factor_for_engine(Engine.AI_ULTRASHARP), 4)
-        self.assertEqual(scale_factor_for_engine(Engine.AI_SPAN), 4)
-        self.assertEqual(scale_factor_for_engine(Engine.AI_SPAN_HFA2K_2X), 2)
-
     def test_file_export_is_png_and_uses_collision_safe_name(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

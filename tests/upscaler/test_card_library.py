@@ -104,12 +104,12 @@ class CardLibraryTests(unittest.TestCase):
             source = Path(directory) / "source.png"
             source.write_bytes(png_bytes())
             original = library.add_manual_images([source])[0]
-            output_2x = library.output_path_for(original, 2, "real-cugan-conservative")
-            output_4x = library.output_path_for(original, 4, "real-cugan-conservative")
+            output_2x = library.output_path_for(original, 2, "hfa2k-ludvae-span")
+            output_4x = library.output_path_for(original, 4, "nomosuni-span")
             output_2x.write_bytes(png_bytes())
 
             self.assertTrue(library.contains_upscaled(original))
-            self.assertTrue(library.contains_upscaled(original, 2, "real-cugan-conservative"))
+            self.assertTrue(library.contains_upscaled(original, 2, "hfa2k-ludvae-span"))
             self.assertFalse(library.contains_upscaled(original, 4))
             self.assertEqual(library.existing_upscaled_path_for(original), output_2x)
 

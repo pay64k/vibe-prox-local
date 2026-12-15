@@ -573,9 +573,9 @@ class DesktopAppTests(unittest.TestCase):
     def test_default_engine_selects_its_output_for_new_arranger_cards(self):
         source = self.make_card("default-engine.png")
         original = self.window.card_library.add_manual_images([Path(source.path)])[0]
-        engine = Engine.CUGAN_CONSERVATIVE_2X
+        engine = Engine.AI_SPAN
         output = self.window.card_library.output_path_for(
-            original, 2, "real-cugan-conservative"
+            original, 4, "nomosuni-span"
         )
         metadata = PngInfo()
         metadata.add_text(UPSCALE_ENGINE_METADATA_KEY, engine.value)
@@ -1690,12 +1690,12 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(self.window.card_tree.item(0, 2).text(), "500×700")
         self.assertEqual(arranged_card_pixel(), QColor("red"))
         new_output = self.window.card_library.output_path_for(
-            original, 4, "real-cugan-no-denoise"
+            original, 4, "ultrasharp"
         )
         metadata = PngInfo()
         metadata.add_text(
             UPSCALE_ENGINE_METADATA_KEY,
-            Engine.CUGAN_NO_DENOISE_4X.value,
+            Engine.AI_ULTRASHARP.value,
         )
         Image.new("RGB", (48, 64), "purple").save(new_output, pnginfo=metadata)
         self.window._refresh_arranged_upscale_options(original)

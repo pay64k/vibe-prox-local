@@ -36,7 +36,6 @@ from .upscaler.card_library import (
 )
 from .upscaler.image_engine import (
     AI_MODELS,
-    REAL_CUGAN_MODELS,
     SPANDREL_MODELS,
     Engine,
     output_variant_for_engine,
@@ -462,18 +461,6 @@ class UpscalerWorkflowMixin:
             Engine.AI_SPAN_HFA2K_2X.value: (
                 "HFA2k LUDVAE SPAN 2× model; anime-focused with realistic image degradations."
             ),
-            Engine.CUGAN_CONSERVATIVE_2X.value: (
-                "Real-CUGAN conservative 2× model; emphasizes preserving texture and style."
-            ),
-            Engine.CUGAN_NO_DENOISE_2X.value: (
-                "Real-CUGAN no-denoise 2× model; best for cleaner originals."
-            ),
-            Engine.CUGAN_CONSERVATIVE_4X.value: (
-                "Real-CUGAN conservative 4× model; emphasizes preserving texture and style."
-            ),
-            Engine.CUGAN_NO_DENOISE_4X.value: (
-                "Real-CUGAN no-denoise 4× model; best for cleaner originals."
-            ),
         }
         value = self.upscale_engine.itemData(index)
         self.upscale_engine_hint.setText(descriptions.get(value, "Choose an image engine."))
@@ -482,7 +469,6 @@ class UpscalerWorkflowMixin:
         engine = self.default_upscale_engine
         if (
             engine not in AI_MODELS
-            and engine not in REAL_CUGAN_MODELS
             and engine not in SPANDREL_MODELS
         ):
             return False
@@ -536,7 +522,7 @@ class UpscalerWorkflowMixin:
         if confirm and QMessageBox.question(
             self,
             "Install CPU AI engine",
-            "Install local CPU runtimes and download the Real-ESRGAN, Real-CUGAN, UltraSharp, "
+            "Install local CPU runtimes and download the Real-ESRGAN, UltraSharp, "
             "and SPAN models (about 345 MB)? Files stay local; inference uses your CPU.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,

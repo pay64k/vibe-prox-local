@@ -15,18 +15,13 @@ from prox_local_core.upscaler.cpu_runtime import (
     AIEngineError,
     AIInferenceSession,
     OperationCancelled,
-    REAL_CUGAN_FILES,
     SPANDREL_WEIGHTS,
     TORCH_VERSION,
     WEIGHTS,
-    _extract_realcugan_bundle,
     runtime_directory,
-    upscale_with_real_cugan,
 )
 from prox_local_core.upscaler.image_engine import (
     Engine,
-    REAL_CUGAN_MODELS,
-    REAL_CUGAN_OUTPUT_VARIANTS,
     SCALE_FACTOR,
     UPSCALE_ENGINE_METADATA_KEY,
     upscale_file,
@@ -96,26 +91,6 @@ class FakeProcess:
         self.terminate()
 
 
-class FakeRealCUGANProcess:
-    def __init__(self, command: list[str], **_kwargs: object) -> None:
-        self.command = command
-        input_path = Path(command[command.index("-i") + 1])
-        output_path = Path(command[command.index("-o") + 1])
-        scale = int(command[command.index("-s") + 1])
-        with Image.open(input_path) as source:
-            source.resize(
-                (source.width * scale, source.height * scale),
-                Image.Resampling.NEAREST,
-            ).save(output_path)
-        self.returncode = 0
-
-    def poll(self) -> int:
-        return self.returncode
-
-    def wait(self, timeout: int | None = None) -> int:
-        return self.returncode
-
-
 class AIUpscaleTests(unittest.TestCase):
     def test_runtime_directory_ignores_legacy_cardsharp_install(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -147,11 +122,6 @@ class AIUpscaleTests(unittest.TestCase):
             path.touch()
         for filename, _url, _size, _digest, _scale in SPANDREL_WEIGHTS.values():
             path = root / "models" / filename
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.touch()
-        (root / "realcugan").mkdir()
-        for filename in REAL_CUGAN_FILES:
-            path = root / "realcugan" / filename
             path.parent.mkdir(parents=True, exist_ok=True)
             path.touch()
 
@@ -272,67 +242,6 @@ class AIUpscaleTests(unittest.TestCase):
                 self.assertEqual(
                     result.info[UPSCALE_ENGINE_METADATA_KEY],
                     Engine.AI_SPAN_HFA2K_2X.value,
-                )
-
-    def test_real_cugan_engine_options_use_native_scale_and_weights(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            self._create_runtime(root)
-            source_path = root / "card.png"
-            Image.new("RGBA", (7, 5), (80, 120, 200, 96)).save(source_path)
-            commands = []
-
-            def fake_process(command: list[str], **kwargs: object) -> FakeRealCUGANProcess:
-                process = FakeRealCUGANProcess(command, **kwargs)
-                commands.append(command)
-                return process
-
-            with patch(
-                "prox_local_core.upscaler.cpu_runtime.subprocess.Popen",
-                side_effect=fake_process,
-            ), patch(
-                "prox_local_core.upscaler.cpu_runtime.runtime_directory",
-                return_value=root,
-            ):
-                for engine, (scale, noise) in REAL_CUGAN_MODELS.items():
-                    variant = REAL_CUGAN_OUTPUT_VARIANTS[engine]
-                    output_path = root / f"card_{scale}x_{variant}.png"
-                    upscale_file(source_path, output_path, engine)
-                    with Image.open(output_path) as result:
-                        self.assertEqual(result.size, (7 * scale, 5 * scale))
-                        self.assertEqual(result.mode, "RGBA")
-                        self.assertEqual(result.getpixel((0, 0))[3], 96)
-                        self.assertEqual(
-                            result.info[UPSCALE_ENGINE_METADATA_KEY],
-                            engine.value,
-                        )
-
-            self.assertEqual(len(commands), 4)
-            for command, (engine, (scale, noise)) in zip(
-                commands,
-                REAL_CUGAN_MODELS.items(),
-                strict=True,
-            ):
-                with self.subTest(engine=engine):
-                    self.assertEqual(command[command.index("-n") + 1], str(noise))
-                    self.assertEqual(command[command.index("-s") + 1], str(scale))
-                    self.assertEqual(command[command.index("-g") + 1], "-1")
-
-    def test_real_cugan_install_extracts_required_files(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            archive_path = root / "bundle.zip"
-            prefix = "realcugan-ncnn-vulkan-20220728-windows"
-            with zipfile.ZipFile(archive_path, "w") as archive:
-                for filename in REAL_CUGAN_FILES:
-                    archive.writestr(f"{prefix}/{filename}", b"verified bundle file")
-
-            _extract_realcugan_bundle(archive_path, root, None)
-
-            for filename in REAL_CUGAN_FILES:
-                self.assertEqual(
-                    (root / "realcugan" / filename).read_bytes(),
-                    b"verified bundle file",
                 )
 
     def test_cancelled_cpu_inference_stops_worker(self) -> None:
