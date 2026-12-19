@@ -4,7 +4,7 @@ Prox Local is a Windows desktop app for turning trading-card images into print-r
 
 Its main feature is importing a deck list from Limitless or PTCGL format, then fetching the matching card images automatically.
 
-## Top 5 features
+## Features
 
 1. Import Limitless/PTCGL deck lists and fetch matching card artwork.
 2. Manage local card images in a searchable library.
@@ -14,13 +14,22 @@ Its main feature is importing a deck list from Limitless or PTCGL format, then f
 
 ## Screenshots
 
-| Library | Upscale |
-| --- | --- |
-| ![Prox Local Library tab](./screenshots/library.png) | ![Prox Local Upscale tab](./screenshots/upscale.png) |
-| Browse and preview card images. | Queue local AI upscaling. |
-| Arrange | Export |
-| ![Prox Local Arrange tab](./screenshots/arrange.png) | ![Prox Local Export tab](./screenshots/export.png) |
-| Arrange cards on the print sheet. | Preview tint and export the PDF. |
+### Library
+
+![Prox Local Library tab](./screenshots/library.png)
+
+### Upscale
+
+![Prox Local Upscale tab](./screenshots/upscale.png)
+
+### Arrange
+
+![Prox Local Arrange tab](./screenshots/arrange.png)
+
+### Export
+
+![Prox Local Export tab](./screenshots/export.png)
+
 
 ## Run
 
