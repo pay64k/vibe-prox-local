@@ -2,11 +2,86 @@
 
 This is the maintained project reference for future development. Keep it current whenever application behavior, defaults, architecture, project data, or development workflows change. Record durable decisions and current behavior here; do not turn it into a dated session log.
 
+Use [README.md](README.md) for the public product overview and run instructions. Use this guide to make implementation decisions and understand existing behavior.
+
+## Start here
+
+- Read `AGENTS.md` before changing the app.
+- Identify the owning module in [Architecture](#architecture) instead of adding parallel implementations.
+- Check [Layout and print behavior](#layout-and-print-behavior), [Workflow tabs, projects, and interaction](#workflow-tabs-projects-and-interaction), or [Preview and export engineering](#preview-and-export-engineering) before changing shared behavior.
+- Preserve existing module boundaries: Qt composition and widgets stay in UI modules, layout and rendering stay in `config.py`/`rendering.py`, and project/export behavior stays in its existing modules.
+- Update this guide and `README.md` only when the public or implementation behavior is actually durable.
+- Add focused regressions and run `just test` before considering a code change complete.
+
+## Contents
+
+- [Feature inventory](#feature-inventory)
+- [Development and release](#development-and-release)
+- [Decklists and image library](#decklists-and-image-library)
+- [Architecture](#architecture)
+- [Layout and print behavior](#layout-and-print-behavior)
+- [Workflow tabs, projects, and interaction](#workflow-tabs-projects-and-interaction)
+- [Preview and export engineering](#preview-and-export-engineering)
+- [Visual direction](#visual-direction)
+- [Maintenance](#maintenance)
+
 ## Purpose and platform
 
 Prox Local is a Python desktop application for arranging local card images into print-ready PDF sheets. It runs locally on Windows and is not a website or web service.
 
-Launch with `py -3.15 prox_local.py` or `start.bat`; with Just installed, `just run` runs `just init` first to install runtime dependencies from `requirements.txt`. Just uses Python 3.15 by default for install, run, test, and build recipes; set `PYTHON` to override the interpreter. Run `just init` alone to install dependencies without launching. On Windows, Just runs recipes with PowerShell and does not require a POSIX `sh`. Run tests with `py -3.15 -m unittest discover -s tests -v` or `just test`. On Windows, `just build` also runs `just init`, installs `requirements-build.txt`, and creates a versioned PyInstaller build in `dist/ProxLocal-<version>/`. `just installer` additionally runs `just build` and compiles `installer.iss` with Inno Setup 6 (`ISCC.exe`; install with `winget install --id JRSoftware.InnoSetup`) into `dist/ProxLocal-<version>-Setup.exe`. Passing an existing `.proxlocal.json` path as a command-line argument opens that project on launch (skipping the first-run welcome); the installer registers this association. The installer offers an optional **Download and install CPU AI upscale engines** task (unchecked by default); when selected it runs the app with `--install-ai`, which creates the isolated CPU AI environment and downloads verified weights from GitHub and Hugging Face without opening the UI. Leaving it unchecked skips the large download, and the engines can be installed later from Settings → **Install CPU AI**.
+The app targets Windows and uses PySide6, Pillow, and PyMuPDF. Project files are local `.proxlocal.json` data and reference source image files by path. Passing an existing project path on the command line opens it on launch and skips the welcome screen. The Windows installer registers `.proxlocal.json` project-file association.
+
+## Feature inventory
+
+- Library imports individual local images or image file drops and copies originals into the card library. **Add to decklist** adds selected Library cards to Arrange without changing tabs.
+- The integrated image library copies local originals, fetches Limitless/PTCGL-style card art, records engine metadata, and transfers cards to Upscale or Arrange.
+- Library supports a selected-card preview, original/upscaled variant cycling, a 30% transparent pink available-upscale badge, filename search, sorting, quantity display, and duplicate or remove actions.
+- Library right-click actions add cards to the decklist, queue upscaling, delete originals or selections, open the original, or open the upscaled variant. Add, upscale, and delete apply to every selected card; open actions use the card under the pointer.
+- **Clear all cards** requires confirmation and is undoable.
+- Arrange manages 1–60 copies per card, card ordering, model selection, pixels, print layout, and reset-to-grid positions. Dragging in the preview swaps occupied slots or moves cards into empty slots.
+- Arrange supports standard or custom card dimensions, paper size and orientation, margins, card gaps, row and column offsets, bleed, rounded corners, cut lines, and sorting.
+- New projects default to 0 mm margins, 0 mm card gap, 0 mm row/column offsets, 1 mm bleed, 1200 DPI, and 10 px cut lines. Export supports 72–1200 DPI; cut-line width is adjustable from 1–20 px.
+- Black cut lines are enabled by default and extend outside-only toward their corresponding paper edge. The final occupied row continues across exposed bottom-edge slots without crossing occupied cards. Corner cut marks can extend 5 mm over exposed card corners; a separate option enables green marks on every card.
+- Export automatically paginates the active layout and reports page-level progress. PDF export can be cancelled without replacing an existing output file.
+- Export warnings appear only when an image is more than 10% below its required width or height at the selected DPI.
+- Export applies an optional CMYK tint and optional printed tint values. Tint is enabled by default, printed values are disabled by default, and presets persist in `%LOCALAPPDATA%\ProxLocal\tint-presets.json`.
+- Finish → Print Options includes Debug mode for exported PDFs. It adds card trim, bleed, gap, and layout dimensions without changing previews.
+- Save and reopen projects through `.proxlocal.json`. Project cards reference original image paths and selected upscale paths. Original files must remain available, while missing upscale files fall back to originals.
+- The card library records its category, source and upscale paths, dimensions, model state, and selected engine metadata.
+- CPU AI supports Real-ESRGAN General and Anime, UltraSharp, NomosUni SPAN 4×, and HFA2k LUDVAE SPAN 2×. Models and runtimes install on request under `%LOCALAPPDATA%\ProxLocal\ai` and run locally.
+- The Upscale queue supports overall and per-image progress, cancellation, controls, and elapsed time in `0m00s` format. If a selected engine is not installed, the Upscale start action opens Settings and begins installation.
+- On first launch, users may start a Library tour, open decklist guidance, or explore independently. **Tutorials** revisits the tour or jumps to workflow guidance.
+- The four workflow tabs are Library, Upscale, Arrange, and Export. The Project sidebar remains visible, splitters resize the workspaces, and window/splitter state persists between launches.
+- Settings selects the default upscale engine, installs CPU AI, and changes the card-library folder. SPAN Nomos Uni 4× is the default until another engine is saved.
+- The app uses a fixed dark charcoal theme, periwinkle controls, a pink export action, beveled button lighting, and a three-card pink/violet logo. The logo appears in the header and Windows executable.
+
+## Development and release
+
+- Run the app with `py -3.15 prox_local.py`. With Just, `just run` installs runtime dependencies first, while `just init` installs dependencies without launching.
+- The Just recipes use Python 3.15 by default. Set `PYTHON` to use another compatible interpreter.
+- On Windows, `start.bat` launches the application after dependencies are installed.
+- Run regression tests with `py -3.15 -m unittest discover -s tests -v` or `just test`.
+- Run `just build` to install runtime and build dependencies and create a versioned PyInstaller build under `dist/ProxLocal-<version>/`. The executable is named `dist/ProxLocal-<version>/ProxLocal-<version>.exe`. The build uses the root `VERSION` file, packages `assets/`, and includes the standalone CPU AI worker.
+- Install Inno Setup 6 with `winget install --id JRSoftware.InnoSetup`, then run `just installer`. It runs the build and compiles `dist/ProxLocal-<version>-Setup.exe`.
+- The installer is per-user and does not require administrator rights. It installs under `%LOCALAPPDATA%\Programs\ProxLocal`, adds Start Menu and optional desktop shortcuts, and associates `.proxlocal.json` project files.
+- The installer may optionally download CPU AI engines. This large download is unchecked by default; engines can instead be installed later in **Settings** → **Install CPU AI**.
+- Pull-request workflows run tests and compile the Windows build and installer. Publishing a release uses the Release workflow and a tag matching `v<VERSION>`; it attaches the portable zip and installer to the GitHub Release.
+- Release tags must have the `v` prefix and match the root `VERSION` file. A matching tag publishes the portable app and installer.
+- Main code entry points: `prox_local.py` launches the app and compatibility exports; `prox_local_core/app.py` composes the Qt application; `config.py` and `rendering.py` handle settings and print rendering; `ui.py`, `theme.py`, and `preview.py` handle the UI and previews; `library.py`, `projects.py`, and `exporting.py` handle library state, project persistence, and PDF export; the workflow modules implement Library, Upscale, tint, and export surfaces; `prox_local_core/upscaler/` contains decklist, Limitless/PTCGL-style import, library, image-engine, and CPU AI code.
+- `requirements.txt` contains runtime dependencies; `requirements-build.txt` contains packaging dependencies; `justfile`, `installer.iss`, and the GitHub Actions workflows must remain synchronized when run, test, build, or release behavior changes.
+
+## Decklists and image library
+
+- The Project panel is the canonical decklist editor. It accepts Limitless-style or PTCGL-style quantity/name/set/number rows, for example `4 Pikachu PAF 160`.
+- Parsing is strict: every nonblank, noncomment card row must contain quantity, name, set code, and card number. Quantities must be between 1 and 99, duplicate printing rows are merged, and section headers are ignored. Invalid input leaves the current arrangement unchanged.
+- Editing the decklist synchronizes Arrange and fetches missing Limitless artwork in the background. The fetch can be cancelled, and a partially fetched deck is not applied.
+- Arrange mutations, including copy-count changes and reordering, regenerate the canonical decklist.
+- Non-Limitless images use `@local <quantity> <JSON-quoted absolute image path>` rows. Local paths are normalized to absolute paths without resolving Windows 8.3 aliases.
+- Basic Energy printing variants include unchanged printings, HeartGold & SoulSilver, Full Bling, Mega Evolution, and Scarlet & Violet. Special Energy names are not replaced.
+- **Fetch card images** retries the current decklist; **Send to upscale** queues available library images.
+- Local image import is available in Library by button or file drop. Drops outside the active Library workspace are rejected. **Refresh library** reconciles external additions, removals, and changes without reloading unchanged thumbnails.
+- Library cards support searching, selection, quantity display, preview cycling, and right-click actions for Add to decklist, Upscale, Delete, Open original, and Open upscaled.
+- The card library root defaults to `%LOCALAPPDATA%\ProxLocal\Card Library` and can be changed in Settings. The default CPU AI engine is SPAN Nomos Uni 4× unless a choice is saved.
 
 ## Architecture
 
@@ -37,6 +112,11 @@ The desktop UI uses PySide6 6.12 or newer and PyMuPDF for optional PDF tinting; 
 
 - New-project defaults: 0 mm margins, 0 mm card gap, 0 mm row/column offsets, 1 mm bleed, 1200 DPI, and 10 px cut-line width.
 - Export DPI range: 72–1200. Cut-line width range: 1–20 px.
+- Card dimensions, paper size and orientation, margins, gaps, bleed, cut lines, rounded corners, sorting, copy counts, and individual row/column offsets are configurable.
+- Images fill card bounds while preserving aspect ratio and center-cropping mismatched proportions. Low-resolution images may appear soft when enlarged.
+- PDF export can be cancelled without replacing an existing PDF. Export progress is shown and rendering runs in a background worker.
+- Export warns when an image is more than 10% below the width or height required at the selected DPI.
+- Preview sheets are cached and prefetched. Scrolling changes sheets in Arrange and Export; Library and Export support Ctrl+wheel zoom and zoom/pan controls.
 - Card gap is the shared gap between grid slots. Row/column offsets are separate positional adjustments, not per-boundary gap amounts.
 - In the Page tab, **Adjust row/column offsets…** opens numeric controls in millimeters for each grid row and column. Each offset moves the whole row/column from its normal position: positive moves columns right and rows down; negative moves them left/up.
 - Row and column offsets apply by index on every page. Missing offset entries mean 0 mm; new projects show all offsets as 0 mm. Offsets are saved in project settings.
@@ -64,6 +144,11 @@ The desktop UI uses PySide6 6.12 or newer and PyMuPDF for optional PDF tinting; 
 - The card library shows each card's quantity. Cards can be reordered by dragging in preview, duplicated, or removed; these edits keep the persistent decklist synchronized. Right-click a preview card to set 1–4 copies or a custom amount from 5–60. **Clear all cards** asks for confirmation and is undoable.
 - Projects use `.proxlocal.json` files and reference source images by path. Keep the image files available when reopening a project.
 - New project entries can also store `upscaled_path`; older project files without it continue to use their original image path. Missing upscale files fall back to originals.
+- The Project panel is the only decklist field and stores `decklist` in the project file. Project name, description, decklist URL, cards, settings, and project-file state are preserved or reset through New/Open/Save actions.
+- Save uses Save As while a project has no file path. Save As suggests a lowercase, Windows-safe, hyphenated filename based on the project name and appends `.proxlocal.json`; untitled projects suggest `untitled.proxlocal.json`.
+- Opening another project or exiting with unsaved changes prompts to save, discard, or cancel.
+- PDF export suggests the saved project basename and project directory; unsaved projects suggest `unsaved-project.pdf`. A successful export offers Open file, Open folder, or OK.
+- Supported shortcuts: `Ctrl+O` import images, `Ctrl+S` save, `Ctrl+Shift+S` save as, `Ctrl+E` export, `Ctrl+Z` undo, `Ctrl+Y` redo, and `Delete` remove the selected card.
 - The card-library root defaults to `%LOCALAPPDATA%\\ProxLocal\\Card Library`, saved in `%LOCALAPPDATA%\\ProxLocal\\library.json` and changeable in Settings. The same file stores the default upscale engine without discarding the library path; when no engine has been saved, the default is SPAN Nomos Uni (4×, `Engine.AI_SPAN` / `DEFAULT_UPSCALE_ENGINE`). This fallback lives in the shared packaged code, so it applies to both the portable PyInstaller build and the Inno Setup installer built from that build; an engine explicitly chosen in Settings is saved and preserved. CPU AI runtimes and models are installed under `%LOCALAPPDATA%\\ProxLocal\\ai`. Newly arranged cards prefer an available output for the configured default engine, then fall back to the existing 4×/2× preference.
 - Opening older project files without row/column offset arrays uses zero offsets. Legacy crop, rotation, and card-back fields are ignored; saved copy counts are retained. Legacy trim-mark settings are migrated to cut-line settings. New project files store each image path and copy count.
 - Undo/redo applies to card edits.
