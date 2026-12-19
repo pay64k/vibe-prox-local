@@ -75,29 +75,8 @@ SPANDREL_WEIGHTS = {
         2,
     ),
 }
-REAL_CUGAN_ARCHIVE_URL = (
-    "https://github.com/nihui/realcugan-ncnn-vulkan/releases/download/20220728/"
-    "realcugan-ncnn-vulkan-20220728-windows.zip"
-)
-REAL_CUGAN_ARCHIVE_SIZE = 45_977_449
-REAL_CUGAN_ARCHIVE_SHA256 = "c6e08d46c11704b1e3a1ada9ddd591cb5005f52f132136c8633ba25def400e01"
-REAL_CUGAN_ARCHIVE_PREFIX = "realcugan-ncnn-vulkan-20220728-windows"
-REAL_CUGAN_FILES = (
-    "LICENSE",
-    "vcomp140.dll",
-    "realcugan-ncnn-vulkan.exe",
-    "models-se/up2x-conservative.bin",
-    "models-se/up2x-conservative.param",
-    "models-se/up2x-no-denoise.bin",
-    "models-se/up2x-no-denoise.param",
-    "models-se/up4x-conservative.bin",
-    "models-se/up4x-conservative.param",
-    "models-se/up4x-no-denoise.bin",
-    "models-se/up4x-no-denoise.param",
-)
 TOTAL_DOWNLOAD_BYTES = (
     sum(item[2] for item in WEIGHTS.values())
-    + REAL_CUGAN_ARCHIVE_SIZE
     + sum(item[2] for item in SPANDREL_WEIGHTS.values())
 )
 MAX_WEIGHT_DOWNLOAD = 100 * 1024 * 1024
@@ -136,19 +115,6 @@ def _spandrel_environment_present(root: Path) -> bool:
         return False
 
 
-def _realcugan_directory(root: Path) -> Path:
-    return root / "realcugan"
-
-
-def _realcugan_files_present(root: Path) -> bool:
-    realcugan = _realcugan_directory(root)
-    return (
-        (realcugan / "realcugan-ncnn-vulkan.exe").is_file()
-        and (realcugan / "vcomp140.dll").is_file()
-        and all((realcugan / filename).is_file() for filename in REAL_CUGAN_FILES[3:])
-    )
-
-
 def _runtime_files_present(root: Path) -> bool:
     return (
         _spandrel_environment_present(root)
@@ -157,7 +123,6 @@ def _runtime_files_present(root: Path) -> bool:
             (root / "models" / spec[0]).is_file()
             for spec in SPANDREL_WEIGHTS.values()
         )
-        and _realcugan_files_present(root)
     )
 
 
@@ -277,31 +242,6 @@ def install_runtime(
             raise AIInstallError(f"Could not install the {model_name} AI model: {error}") from error
         downloaded += expected_size
 
-    if not _realcugan_files_present(target):
-        archive_path = target / "realcugan-ncnn-vulkan-20220728-windows.zip"
-        try:
-            _download_weight(
-                REAL_CUGAN_ARCHIVE_URL,
-                archive_path,
-                REAL_CUGAN_ARCHIVE_SIZE,
-                REAL_CUGAN_ARCHIVE_SHA256,
-                cancel_event,
-                lambda count: progress(
-                    72 + min(26, (downloaded + count) * 26 // TOTAL_DOWNLOAD_BYTES)
-                )
-                if progress else None,
-            )
-            _extract_realcugan_bundle(archive_path, target, cancel_event)
-            downloaded += REAL_CUGAN_ARCHIVE_SIZE
-        except OperationCancelled:
-            raise
-        except (AIInstallError, OSError, zipfile.BadZipFile, KeyError) as error:
-            raise AIInstallError(f"Could not install the Real-CUGAN CPU engine: {error}") from error
-        finally:
-            archive_path.unlink(missing_ok=True)
-    else:
-        downloaded += REAL_CUGAN_ARCHIVE_SIZE
-
     for model_name, (filename, url, expected_size, expected_hash, _scale) in SPANDREL_WEIGHTS.items():
         if cancel_event and cancel_event.is_set():
             raise OperationCancelled()
@@ -337,37 +277,6 @@ def install_runtime(
     if progress:
         progress(100)
     return target
-
-
-def _extract_realcugan_bundle(
-    archive_path: Path,
-    target: Path,
-    cancel_event: threading.Event | None,
-) -> None:
-    destination = _realcugan_directory(target)
-    try:
-        with zipfile.ZipFile(archive_path) as archive:
-            for relative_path in REAL_CUGAN_FILES:
-                if cancel_event and cancel_event.is_set():
-                    raise OperationCancelled()
-                member_path = f"{REAL_CUGAN_ARCHIVE_PREFIX}/{relative_path}"
-                with archive.open(member_path) as source:
-                    output_path = destination / relative_path
-                    output_path.parent.mkdir(parents=True, exist_ok=True)
-                    temporary_path = output_path.with_name(output_path.name + ".part")
-                    try:
-                        with temporary_path.open("wb") as output:
-                            shutil.copyfileobj(source, output)
-                        temporary_path.replace(output_path)
-                    finally:
-                        temporary_path.unlink(missing_ok=True)
-    except OperationCancelled:
-        raise
-    except (OSError, RuntimeError, zipfile.BadZipFile, KeyError) as error:
-        raise AIInstallError(f"Could not extract the Real-CUGAN CPU engine: {error}") from error
-
-    if not _realcugan_files_present(target):
-        raise AIInstallError("The Real-CUGAN CPU engine is missing required model files.")
 
 
 def _run_setup_command(
@@ -465,90 +374,6 @@ def _download_weight(
         temporary_path.unlink(missing_ok=True)
         raise AIInstallError("The downloaded AI file failed its size or SHA-256 verification.")
     temporary_path.replace(output_path)
-
-
-def upscale_with_real_cugan(
-    source: Image.Image,
-    scale_factor: int,
-    noise_level: int,
-    cancel_event: threading.Event | None = None,
-    directory: Path | None = None,
-) -> Image.Image:
-    if scale_factor not in (2, 4) or noise_level not in (-1, 0):
-        raise ValueError("Unsupported Real-CUGAN model configuration.")
-    root = directory or runtime_directory()
-    if not _realcugan_files_present(root):
-        raise AIEngineError(
-            "The Real-CUGAN CPU runtime is not installed. Use “Install CPU AI” in settings."
-        )
-
-    with tempfile.TemporaryDirectory(prefix="prox-local-realcugan-") as directory_name:
-        temporary_directory = Path(directory_name)
-        input_path = temporary_directory / "input.png"
-        output_path = temporary_directory / "output.png"
-        log_path = temporary_directory / "worker.log"
-        oriented = ImageOps.exif_transpose(source)
-        oriented.save(input_path, format="PNG")
-        command = [
-            str(_realcugan_directory(root) / "realcugan-ncnn-vulkan.exe"),
-            "-i", str(input_path),
-            "-o", str(output_path),
-            "-n", str(noise_level),
-            "-s", str(scale_factor),
-            "-m", str(_realcugan_directory(root) / "models-se"),
-            "-g", "-1",
-            "-j", "1:1:1",
-            "-t", "400",
-            "-c", "3",
-            "-f", "png",
-        ]
-        try:
-            with log_path.open("w", encoding="utf-8", errors="replace") as log_file:
-                process = subprocess.Popen(
-                    command,
-                    cwd=_realcugan_directory(root),
-                    stdin=subprocess.DEVNULL,
-                    stdout=log_file,
-                    stderr=subprocess.STDOUT,
-                    shell=False,
-                    creationflags=_subprocess_creation_flags(),
-                )
-                while process.poll() is None:
-                    if cancel_event and cancel_event.is_set():
-                        process.terminate()
-                        try:
-                            process.wait(timeout=5)
-                        except subprocess.TimeoutExpired:
-                            process.kill()
-                            process.wait()
-                        raise OperationCancelled()
-                    time.sleep(0.1)
-                return_code = process.wait()
-        except OperationCancelled:
-            raise
-        except OSError as error:
-            raise AIEngineError(f"Could not start the Real-CUGAN CPU engine: {error}") from error
-
-        if return_code:
-            details = log_path.read_text(encoding="utf-8", errors="replace").strip()
-            message = details[-2000:] if details else "unknown error"
-            raise AIEngineError(f"Real-CUGAN inference failed: {message}")
-        if not output_path.is_file():
-            raise AIEngineError("Real-CUGAN finished without creating an output image.")
-        try:
-            with Image.open(output_path) as output:
-                output.load()
-                result = output.copy()
-        except OSError as error:
-            raise AIEngineError(f"Real-CUGAN returned an unreadable image: {error}") from error
-
-    expected_size = (oriented.width * scale_factor, oriented.height * scale_factor)
-    if result.size != expected_size:
-        raise AIEngineError(
-            f"Real-CUGAN returned {result.width} × {result.height}; "
-            f"expected {expected_size[0]} × {expected_size[1]}."
-        )
-    return result
 
 
 class AIInferenceSession:

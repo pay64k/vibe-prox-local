@@ -28,11 +28,7 @@ UPSCALED_OUTPUTS = (
     (4, None),
     (4, "ultrasharp"),
     (4, "nomosuni-span"),
-    (4, "real-cugan-conservative"),
-    (4, "real-cugan-no-denoise"),
     (2, "hfa2k-ludvae-span"),
-    (2, "real-cugan-conservative"),
-    (2, "real-cugan-no-denoise"),
     (2, None),
 )
 

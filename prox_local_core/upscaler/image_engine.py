@@ -25,10 +25,6 @@ class Engine(str, Enum):
     AI_ULTRASHARP = "AI (UltraSharp · 4×)"
     AI_SPAN = "AI (SPAN · 4× Nomos Uni)"
     AI_SPAN_HFA2K_2X = "AI (SPAN · 2× HFA2k LUDVAE)"
-    CUGAN_CONSERVATIVE_2X = "AI (Real-CUGAN · Conservative · 2×)"
-    CUGAN_NO_DENOISE_2X = "AI (Real-CUGAN · No denoise · 2×)"
-    CUGAN_CONSERVATIVE_4X = "AI (Real-CUGAN · Conservative · 4×)"
-    CUGAN_NO_DENOISE_4X = "AI (Real-CUGAN · No denoise · 4×)"
 
     @property
     def display_name(self) -> str:
@@ -47,18 +43,6 @@ SPANDREL_MODELS = {
     Engine.AI_SPAN_HFA2K_2X: "hfa2k-ludvae-span-2x",
 }
 SPANDREL_SCALES = {Engine.AI_SPAN_HFA2K_2X: 2}
-REAL_CUGAN_MODELS = {
-    Engine.CUGAN_CONSERVATIVE_2X: (2, -1),
-    Engine.CUGAN_NO_DENOISE_2X: (2, 0),
-    Engine.CUGAN_CONSERVATIVE_4X: (4, -1),
-    Engine.CUGAN_NO_DENOISE_4X: (4, 0),
-}
-REAL_CUGAN_OUTPUT_VARIANTS = {
-    Engine.CUGAN_CONSERVATIVE_2X: "real-cugan-conservative",
-    Engine.CUGAN_NO_DENOISE_2X: "real-cugan-no-denoise",
-    Engine.CUGAN_CONSERVATIVE_4X: "real-cugan-conservative",
-    Engine.CUGAN_NO_DENOISE_4X: "real-cugan-no-denoise",
-}
 SPANDREL_OUTPUT_VARIANTS = {
     Engine.AI_ULTRASHARP: "ultrasharp",
     Engine.AI_SPAN: "nomosuni-span",
@@ -67,12 +51,10 @@ SPANDREL_OUTPUT_VARIANTS = {
 
 
 def output_variant_for_engine(engine: Engine) -> str | None:
-    return REAL_CUGAN_OUTPUT_VARIANTS.get(engine) or SPANDREL_OUTPUT_VARIANTS.get(engine)
+    return SPANDREL_OUTPUT_VARIANTS.get(engine)
 
 
 def scale_factor_for_engine(engine: Engine) -> int:
-    if engine in REAL_CUGAN_MODELS:
-        return REAL_CUGAN_MODELS[engine][0]
     return SPANDREL_SCALES.get(engine, SCALE_FACTOR)
 
 
@@ -112,16 +94,6 @@ def upscale_file(
                     result = session.upscale(oriented)
             else:
                 result = ai_session.upscale(oriented)
-        elif engine in REAL_CUGAN_MODELS:
-            from .cpu_runtime import upscale_with_real_cugan
-
-            scale_factor, noise_level = REAL_CUGAN_MODELS[engine]
-            result = upscale_with_real_cugan(
-                oriented,
-                scale_factor,
-                noise_level,
-                cancel_event=cancel_event,
-            )
         elif engine in SPANDREL_MODELS:
             from .cpu_runtime import AIInferenceSession
 

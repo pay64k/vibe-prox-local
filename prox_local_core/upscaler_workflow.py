@@ -7,6 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QComboBox,
     QFormLayout,
     QFrame,
     QHBoxLayout,
@@ -36,7 +37,6 @@ from .upscaler.card_library import (
 )
 from .upscaler.image_engine import (
     AI_MODELS,
-    REAL_CUGAN_MODELS,
     SPANDREL_MODELS,
     Engine,
     output_variant_for_engine,
@@ -99,6 +99,14 @@ class UpscalerWorkflowMixin:
         controls_layout = QVBoxLayout(controls_panel)
         controls_layout.setContentsMargins(14, 14, 14, 14)
         controls_layout.setSpacing(10)
+        controls_layout.addWidget(QLabel("UPSCALE ENGINE", objectName="Eyebrow"))
+        self.upscale_engine_selector = QComboBox()
+        for engine in Engine:
+            self.upscale_engine_selector.addItem(engine.display_name, engine.value)
+        index = self.upscale_engine_selector.findData(self.default_upscale_engine.value)
+        self.upscale_engine_selector.setCurrentIndex(max(0, index))
+        self.upscale_engine_selector.currentIndexChanged.connect(self._upscale_engine_changed)
+        controls_layout.addWidget(self.upscale_engine_selector)
         self.upscale_engine_name = QLabel(
             self.default_upscale_engine.display_name,
             objectName="SectionTitle",
@@ -225,7 +233,7 @@ class UpscalerWorkflowMixin:
         if not pending:
             self.upscale_status.setText("There are no queued images to process.")
             return
-        engine = self.default_upscale_engine
+        engine = Engine(self.upscale_engine_selector.currentData())
 
         self._upscale_cancel.clear()
         for path in pending:
@@ -462,27 +470,20 @@ class UpscalerWorkflowMixin:
             Engine.AI_SPAN_HFA2K_2X.value: (
                 "HFA2k LUDVAE SPAN 2× model; anime-focused with realistic image degradations."
             ),
-            Engine.CUGAN_CONSERVATIVE_2X.value: (
-                "Real-CUGAN conservative 2× model; emphasizes preserving texture and style."
-            ),
-            Engine.CUGAN_NO_DENOISE_2X.value: (
-                "Real-CUGAN no-denoise 2× model; best for cleaner originals."
-            ),
-            Engine.CUGAN_CONSERVATIVE_4X.value: (
-                "Real-CUGAN conservative 4× model; emphasizes preserving texture and style."
-            ),
-            Engine.CUGAN_NO_DENOISE_4X.value: (
-                "Real-CUGAN no-denoise 4× model; best for cleaner originals."
-            ),
         }
         value = self.upscale_engine.itemData(index)
         self.upscale_engine_hint.setText(descriptions.get(value, "Choose an image engine."))
 
+    def _upscale_engine_changed(self, index):
+        engine = Engine(self.upscale_engine_selector.itemData(index))
+        self.upscale_engine_name.setText(engine.display_name)
+        self._update_ai_install_status()
+        self._update_upscale_engine_hint(index)
+
     def _ai_engine_missing(self, installed=None):
-        engine = self.default_upscale_engine
+        engine = Engine(self.upscale_engine_selector.currentData())
         if (
             engine not in AI_MODELS
-            and engine not in REAL_CUGAN_MODELS
             and engine not in SPANDREL_MODELS
         ):
             return False
@@ -536,7 +537,7 @@ class UpscalerWorkflowMixin:
         if confirm and QMessageBox.question(
             self,
             "Install CPU AI engine",
-            "Install local CPU runtimes and download the Real-ESRGAN, Real-CUGAN, UltraSharp, "
+            "Install local CPU runtimes and download the Real-ESRGAN, UltraSharp, "
             "and SPAN models (about 345 MB)? Files stay local; inference uses your CPU.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
