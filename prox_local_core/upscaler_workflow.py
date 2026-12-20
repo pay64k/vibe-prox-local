@@ -107,12 +107,6 @@ class UpscalerWorkflowMixin:
         self.upscale_engine_selector.setCurrentIndex(max(0, index))
         self.upscale_engine_selector.currentIndexChanged.connect(self._upscale_engine_changed)
         controls_layout.addWidget(self.upscale_engine_selector)
-        self.upscale_engine_name = QLabel(
-            self.default_upscale_engine.display_name,
-            objectName="SectionTitle",
-        )
-        self.upscale_engine_name.setWordWrap(True)
-        controls_layout.addWidget(self.upscale_engine_name)
         controls_layout.addWidget(QLabel("QUEUE PROGRESS", objectName="Eyebrow"))
         self.upscale_overall_progress = QProgressBar()
         self.upscale_overall_progress.setRange(0, 100)
@@ -475,8 +469,6 @@ class UpscalerWorkflowMixin:
         self.upscale_engine_hint.setText(descriptions.get(value, "Choose an image engine."))
 
     def _upscale_engine_changed(self, index):
-        engine = Engine(self.upscale_engine_selector.itemData(index))
-        self.upscale_engine_name.setText(engine.display_name)
         self._update_ai_install_status()
         self._update_upscale_engine_hint(index)
 

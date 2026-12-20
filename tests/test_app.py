@@ -206,10 +206,6 @@ class DesktopAppTests(unittest.TestCase):
         self.assertTrue(self.window.header_dirty_indicator.isVisible())
 
     def test_settings_dialog_persists_engine_and_library_folder(self):
-        self.assertEqual(
-            self.window.upscale_engine_name.text(),
-            self.window.default_upscale_engine.display_name,
-        )
         QTest.mouseClick(self.window.settings_button, Qt.MouseButton.LeftButton)
         self.assertTrue(self.window.settings_dialog.isVisible())
 
@@ -218,10 +214,6 @@ class DesktopAppTests(unittest.TestCase):
         )
         self.window.upscale_engine.setCurrentIndex(engine_index)
         self.assertEqual(self.window.default_upscale_engine, Engine.AI_ULTRASHARP)
-        self.assertEqual(
-            self.window.upscale_engine_name.text(),
-            Engine.AI_ULTRASHARP.display_name,
-        )
         self.assertEqual(
             load_default_upscale_engine(),
             Engine.AI_ULTRASHARP,
@@ -878,7 +870,7 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("Card library", labels)
         self.assertIn("Project", labels)
         self.assertNotIn("CPU AI RUNTIME", labels)
-        self.assertIn("DEFAULT UPSCALE ENGINE", labels)
+        self.assertIn("DEFAULT UPSCALE VERSION FOR ARRANGER", labels)
         self.assertIn("LOCAL AI UPSCALING", labels)
         self.assertIn("Install CPU AI (~345 MB)", labels)
         self.assertIn("Decklist", labels)

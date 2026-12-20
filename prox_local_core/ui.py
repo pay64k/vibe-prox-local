@@ -660,7 +660,12 @@ class UIMixin:
         engine_layout = QVBoxLayout(engine_group)
         engine_layout.setContentsMargins(14, 14, 14, 14)
         engine_layout.setSpacing(9)
-        engine_layout.addWidget(QLabel("DEFAULT UPSCALE ENGINE", objectName="Eyebrow"))
+        engine_layout.addWidget(
+            QLabel(
+                "DEFAULT UPSCALE VERSION FOR ARRANGER",
+                objectName="Eyebrow",
+            )
+        )
         self.upscale_engine = QComboBox()
         for engine in Engine:
             self.upscale_engine.addItem(engine.display_name, engine.value)
@@ -736,7 +741,6 @@ class UIMixin:
             self.upscale_engine.blockSignals(False)
             return
         self.default_upscale_engine = engine
-        self.upscale_engine_name.setText(engine.display_name)
         self._update_ai_install_status()
         self._update_upscale_engine_hint(index)
         defaults = [
