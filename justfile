@@ -8,6 +8,7 @@ default:
 
 init:
     {{python}} -m pip install -r requirements.txt
+    {{python}} -c "import PySide6.QtCore" 2>$null; if ($LASTEXITCODE -ne 0) { {{python}} -m pip install --force-reinstall --no-deps PySide6_Essentials; if ($LASTEXITCODE -ne 0) { throw "PySide6 Essentials reinstall failed" }; {{python}} -c "import PySide6.QtCore"; if ($LASTEXITCODE -ne 0) { throw "PySide6.QtCore still cannot be imported after reinstall" } }
 
 run: init
     {{python}} prox_local.py

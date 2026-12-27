@@ -57,7 +57,7 @@ The app targets Windows and uses PySide6, Pillow, and PyMuPDF. Project files are
 
 ## Development and release
 
-- Run the app with `py -3.15 prox_local.py`. With Just, `just run` installs runtime dependencies first, while `just init` installs dependencies without launching.
+- Run the app with `py -3.15 prox_local.py`. With Just, `just run` installs runtime dependencies first, while `just init` installs dependencies without launching. The init recipe checks the QtCore import and reinstalls PySide6 Essentials if the package is incomplete; it fails explicitly if the import still does not work.
 - The Just recipes use Python 3.15 by default. Set `PYTHON` to use another compatible interpreter.
 - On Windows, `start.bat` launches the application after dependencies are installed.
 - Run regression tests with `py -3.15 -m unittest discover -s tests -v` or `just test`.
@@ -65,7 +65,7 @@ The app targets Windows and uses PySide6, Pillow, and PyMuPDF. Project files are
 - Install Inno Setup 6 with `winget install --id JRSoftware.InnoSetup`, then run `just installer`. It runs the build and compiles `dist/ProxLocal-<version>-Setup.exe`.
 - The installer is per-user and does not require administrator rights. It installs under `%LOCALAPPDATA%\Programs\ProxLocal`, adds Start Menu and optional desktop shortcuts, and associates `.proxlocal.json` project files.
 - The installer may optionally download CPU AI engines. This large download is unchecked by default; engines can instead be installed later in **Settings** → **Install CPU AI**.
-- Pull-request workflows run tests and compile the Windows build and installer. Publishing a release uses the Release workflow and a tag matching `v<VERSION>`; it attaches the portable zip and installer to the GitHub Release.
+- Pull-request workflows smoke-test native runtime dependency imports and launch the app offscreen on Windows/Python 3.15, run tests, and compile the Windows build and installer. Publishing a release uses the Release workflow and a tag matching `v<VERSION>`; it attaches the portable zip and installer to the GitHub Release.
 - Release tags must have the `v` prefix and match the root `VERSION` file. A matching tag publishes the portable app and installer.
 - Main code entry points: `prox_local.py` launches the app and compatibility exports; `prox_local_core/app.py` composes the Qt application; `config.py` and `rendering.py` handle settings and print rendering; `ui.py`, `theme.py`, and `preview.py` handle the UI and previews; `library.py`, `projects.py`, and `exporting.py` handle library state, project persistence, and PDF export; the workflow modules implement Library, Upscale, tint, and export surfaces; `prox_local_core/upscaler/` contains decklist, Limitless/PTCGL-style import, library, image-engine, and CPU AI code.
 - `requirements.txt` contains runtime dependencies; `requirements-build.txt` contains packaging dependencies; `justfile`, `installer.iss`, and the GitHub Actions workflows must remain synchronized when run, test, build, or release behavior changes.
