@@ -46,7 +46,7 @@ With Just installed:
 just run
 ```
 
-`just init` installs dependencies without launching the app. `start.bat` also launches the app after setup.
+`just init` installs dependencies without launching the app and repairs PySide6 Essentials if QtCore cannot be imported. `start.bat` also launches the app after setup.
 
 ## Shortcuts
 
