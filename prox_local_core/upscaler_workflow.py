@@ -32,12 +32,22 @@ from .upscaler.cpu_runtime import (
     is_runtime_installed,
     runtime_directory,
 )
+from .upscaler.vulkan_runtime import (
+    VulkanInferenceSession,
+    install_runtime as install_vulkan_runtime,
+    is_runtime_installed as is_vulkan_runtime_installed,
+    runtime_directory as vulkan_runtime_directory,
+)
 from .upscaler.card_library import (
+    UnsupportedUpscaleEngineError,
     load_default_upscale_engine,
+    save_default_upscale_engine,
 )
 from .upscaler.image_engine import (
     AI_MODELS,
+    DEFAULT_UPSCALE_ENGINE,
     SPANDREL_MODELS,
+    VULKAN_MODELS,
     Engine,
     output_variant_for_engine,
     scale_factor_for_engine,
@@ -49,6 +59,17 @@ class UpscalerWorkflowMixin:
     def _initialize_upscaler_workflow(self):
         try:
             self.default_upscale_engine = load_default_upscale_engine()
+        except UnsupportedUpscaleEngineError as error:
+            self.default_upscale_engine = DEFAULT_UPSCALE_ENGINE
+            message = (
+                f"The saved default engine {error.value!r} is no longer supported. "
+                f"Using {DEFAULT_UPSCALE_ENGINE.display_name} instead."
+            )
+            try:
+                save_default_upscale_engine(DEFAULT_UPSCALE_ENGINE)
+            except OSError as save_error:
+                message += f"\n\nCould not save this replacement: {save_error}"
+            QMessageBox.warning(self, "Default upscale engine reset", message)
         except OSError as error:
             QMessageBox.critical(
                 self, "Default upscale engine could not be loaded", str(error)
@@ -61,6 +82,7 @@ class UpscalerWorkflowMixin:
         self._upscale_worker = None
         self._upscale_timer = None
         self._upscale_installing = False
+        self._upscale_install_backend = None
 
     def _build_upscaler_page(self):
         page = QWidget()
@@ -218,16 +240,22 @@ class UpscalerWorkflowMixin:
             self.show_settings()
             self._begin_ai_installation(confirm=False)
             return
-        pending = [
-            path
-            for path in self._upscale_queue_paths
-            if self._upscale_states[os.path.normcase(os.path.abspath(path))]["status"]
-            in ("Queued", "Failed", "Cancelled")
-        ]
+        engine = Engine(self.upscale_engine_selector.currentData())
+        scale_factor = scale_factor_for_engine(engine)
+        variant = output_variant_for_engine(engine)
+        pending = []
+        for path in self._upscale_queue_paths:
+            state = self._upscale_states[os.path.normcase(os.path.abspath(path))]
+            if state["status"] in ("Queued", "Failed", "Cancelled") or (
+                state["status"] in ("Done", "Already upscaled")
+                and not self.card_library.contains_upscaled(
+                    path, scale_factor, variant
+                )
+            ):
+                pending.append(path)
         if not pending:
             self.upscale_status.setText("There are no queued images to process.")
             return
-        engine = Engine(self.upscale_engine_selector.currentData())
 
         self._upscale_cancel.clear()
         for path in pending:
@@ -255,14 +283,23 @@ class UpscalerWorkflowMixin:
         completed = 0
         cancelled = False
         ai_session = None
-        if engine in AI_MODELS or engine in SPANDREL_MODELS:
-            self._upscale_events.put(("status", "Loading CPU AI model…"))
+        if engine in AI_MODELS or engine in SPANDREL_MODELS or engine in VULKAN_MODELS:
+            is_vulkan = engine in VULKAN_MODELS
+            self._upscale_events.put(
+                ("status", "Loading Vulkan GPU model…" if is_vulkan else "Loading CPU AI model…")
+            )
             try:
-                model_name = AI_MODELS.get(engine) or SPANDREL_MODELS[engine]
-                ai_session = AIInferenceSession(
-                    model_name,
-                    cancel_event=self._upscale_cancel,
-                )
+                if is_vulkan:
+                    ai_session = VulkanInferenceSession(
+                        VULKAN_MODELS[engine],
+                        cancel_event=self._upscale_cancel,
+                    )
+                else:
+                    model_name = AI_MODELS.get(engine) or SPANDREL_MODELS[engine]
+                    ai_session = AIInferenceSession(
+                        model_name,
+                        cancel_event=self._upscale_cancel,
+                    )
             except OperationCancelled:
                 self._upscale_events.put(("finished", (0, 0, True)))
                 return
@@ -376,19 +413,24 @@ class UpscalerWorkflowMixin:
                     if state["status"] == "Queued":
                         state.update(status="Failed", error=value)
                 self._refresh_upscale_queue()
-                QMessageBox.critical(self, "CPU AI failed to start", value)
+                engine = Engine(self.upscale_engine_selector.currentData())
+                title = "Vulkan GPU AI failed to start" if engine in VULKAN_MODELS else "CPU AI failed to start"
+                QMessageBox.critical(self, title, value)
             elif event == "install_progress":
+                backend, progress = value
                 self.upscale_overall_progress.setRange(0, 100)
-                self.upscale_overall_progress.setValue(value)
-                self.settings_ai_progress.setValue(value)
-                self.upscale_status.setText("Installing CPU AI runtime… {}%".format(value))
-                if hasattr(self, "settings_ai_status"):
-                    self.settings_ai_status.setText(
-                        "Downloading and installing CPU AI… {}%".format(value)
-                    )
+                self.upscale_overall_progress.setValue(progress)
+                is_vulkan = backend == "vulkan"
+                progress_widget = self.settings_vulkan_progress if is_vulkan else self.settings_ai_progress
+                status_widget = self.settings_vulkan_status if is_vulkan else self.settings_ai_status
+                progress_widget.setValue(progress)
+                label = "Vulkan GPU AI" if is_vulkan else "CPU AI"
+                self.upscale_status.setText("Installing {} runtime… {}%".format(label, progress))
+                status_widget.setText("Downloading and installing {}… {}%".format(label, progress))
                 self._update_ai_install_status()
             elif event == "install_done":
-                self._finish_ai_install(value)
+                backend, result = value
+                self._finish_ai_install(backend, result)
             elif event == "finished":
                 self._finish_upscale_queue(value)
                 return
@@ -464,30 +506,64 @@ class UpscalerWorkflowMixin:
             Engine.AI_SPAN_HFA2K_2X.value: (
                 "HFA2k LUDVAE SPAN 2× model; anime-focused with realistic image degradations."
             ),
+            Engine.AI_VULKAN_GENERAL.value: (
+                "Vulkan GPU RealESRGAN General x4 v3 model for general-purpose image upscaling."
+            ),
+            Engine.AI_VULKAN_ANIME.value: (
+                "Vulkan GPU AnimeVideo v3 4× model for digital art and anime images."
+            ),
+            Engine.AI_VULKAN_NOMOS.value: (
+                "Vulkan GPU Nomos8kSC 4× model for realistic images and JPEG restoration."
+            ),
+            Engine.AI_VULKAN_HFA2K.value: (
+                "Vulkan GPU HFA2k 4× model tuned for anime artwork and high-frequency details."
+            ),
         }
         value = self.upscale_engine.itemData(index)
         self.upscale_engine_hint.setText(descriptions.get(value, "Choose an image engine."))
 
     def _upscale_engine_changed(self, index):
+        engine = Engine(self.upscale_engine_selector.itemData(index))
+        scale_factor = scale_factor_for_engine(engine)
+        variant = output_variant_for_engine(engine)
+        for path in self._upscale_queue_paths:
+            state = self._upscale_states[os.path.normcase(os.path.abspath(path))]
+            if (
+                state["status"] in ("Done", "Already upscaled")
+                and not self.card_library.contains_upscaled(
+                    path, scale_factor, variant
+                )
+            ):
+                state.update(
+                    status="Queued",
+                    progress=0,
+                    elapsed=None,
+                    started=None,
+                    error=None,
+                )
+        self._refresh_upscale_queue()
         self._update_ai_install_status()
         self._update_upscale_engine_hint(index)
 
     def _ai_engine_missing(self, installed=None):
         engine = Engine(self.upscale_engine_selector.currentData())
-        if (
-            engine not in AI_MODELS
-            and engine not in SPANDREL_MODELS
-        ):
+        if engine in VULKAN_MODELS:
+            return not (
+                is_vulkan_runtime_installed() if installed is None else installed
+            )
+        if engine not in AI_MODELS and engine not in SPANDREL_MODELS:
             return False
         return not (is_runtime_installed() if installed is None else installed)
 
     def _update_ai_install_status(self):
-        installed = is_runtime_installed()
+        cpu_installed = is_runtime_installed()
+        vulkan_installed = is_vulkan_runtime_installed()
         if hasattr(self, "upscale_start_button"):
             if self._upscale_installing:
-                self.upscale_start_button.setText("Installing CPU AI…")
+                label = "Vulkan GPU AI" if self._upscale_install_backend == "vulkan" else "CPU AI"
+                self.upscale_start_button.setText("Installing {}…".format(label))
                 self.upscale_start_button.setEnabled(False)
-            elif self._ai_engine_missing(installed):
+            elif self._ai_engine_missing():
                 self.upscale_start_button.setText(
                     "AI engine missing — click to install"
                 )
@@ -501,47 +577,92 @@ class UpscalerWorkflowMixin:
                     and not self._upscale_worker_is_running()
                 )
         if hasattr(self, "install_ai_button"):
-            if self._upscale_installing:
+            if self._upscale_installing and self._upscale_install_backend == "cpu":
                 self.install_ai_button.setText("Installing CPU AI…")
             else:
                 self.install_ai_button.setText(
-                    "CPU AI installed" if installed else "Install CPU AI (~345 MB)"
+                    "CPU AI installed" if cpu_installed else "Install CPU AI (~345 MB)"
                 )
             self.install_ai_button.setEnabled(
-                not installed
+                not cpu_installed
                 and not self._upscale_worker_is_running()
                 and not self._upscale_installing
             )
-        if hasattr(self, "settings_ai_status") and installed:
+        if hasattr(self, "install_vulkan_ai_button"):
+            if self._upscale_installing and self._upscale_install_backend == "vulkan":
+                self.install_vulkan_ai_button.setText("Installing Vulkan GPU AI…")
+            else:
+                self.install_vulkan_ai_button.setText(
+                    "Vulkan GPU AI installed"
+                    if vulkan_installed
+                    else "Install Vulkan GPU AI (~70 MB)"
+                )
+            self.install_vulkan_ai_button.setEnabled(
+                not vulkan_installed
+                and not self._upscale_worker_is_running()
+                and not self._upscale_installing
+            )
+        if hasattr(self, "settings_ai_status") and cpu_installed:
             self.settings_ai_status.setText("CPU AI runtime and models are installed.")
         elif hasattr(self, "settings_ai_status") and not self._upscale_installing:
             self.settings_ai_status.setText(
                 "Install local CPU AI models to enable AI upscaling."
             )
+        if hasattr(self, "settings_vulkan_status") and vulkan_installed:
+            self.settings_vulkan_status.setText(
+                "Vulkan GPU runtime and models are installed."
+            )
+        elif hasattr(self, "settings_vulkan_status") and not self._upscale_installing:
+            self.settings_vulkan_status.setText(
+                "Install Vulkan GPU models to upscale with a compatible GPU."
+            )
 
     def install_upscale_ai(self):
-        self._begin_ai_installation(confirm=True)
+        self._begin_ai_installation(confirm=True, backend="cpu")
 
-    def _begin_ai_installation(self, confirm=True):
-        if self._upscale_worker_is_running() or is_runtime_installed():
+    def install_vulkan_upscale_ai(self):
+        self._begin_ai_installation(confirm=True, backend="vulkan")
+
+    def _begin_ai_installation(self, confirm=True, backend=None):
+        engine = Engine(self.upscale_engine_selector.currentData())
+        backend = backend or ("vulkan" if engine in VULKAN_MODELS else "cpu")
+        installed = is_vulkan_runtime_installed() if backend == "vulkan" else is_runtime_installed()
+        if self._upscale_worker_is_running() or self._upscale_installing or installed:
             self._update_ai_install_status()
             return
-        if confirm and QMessageBox.question(
-            self,
-            "Install CPU AI engine",
-            "Install local CPU runtimes and download the Real-ESRGAN, UltraSharp, "
-            "and SPAN models (about 345 MB)? Files stay local; inference uses your CPU.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        ) != QMessageBox.StandardButton.Yes:
-            return
+        if confirm:
+            is_vulkan = backend == "vulkan"
+            title = "Install Vulkan GPU AI engine" if is_vulkan else "Install CPU AI engine"
+            message = (
+                "Download the Vulkan GPU runtime and four model packs (about 70 MB)? "
+                "Files stay local; inference uses a Vulkan-compatible GPU."
+                if is_vulkan
+                else "Install local CPU runtimes and download the Real-ESRGAN, UltraSharp, "
+                "and SPAN models (about 345 MB)? Files stay local; inference uses your CPU."
+            )
+            if QMessageBox.question(
+                self,
+                title,
+                message,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                return
         self._upscale_cancel.clear()
         self._upscale_installing = True
+        self._upscale_install_backend = backend
         self.upscale_cancel_button.setEnabled(True)
-        self.install_ai_button.setEnabled(False)
-        self.install_ai_button.setText("Installing CPU AI…")
-        self.settings_ai_status.setText("Preparing CPU AI installation…")
-        self.settings_ai_progress.setValue(0)
+        progress_widget = self.settings_vulkan_progress if backend == "vulkan" else self.settings_ai_progress
+        status_widget = self.settings_vulkan_status if backend == "vulkan" else self.settings_ai_status
+        button = self.install_vulkan_ai_button if backend == "vulkan" else self.install_ai_button
+        button.setEnabled(False)
+        button.setText("Installing Vulkan GPU AI…" if backend == "vulkan" else "Installing CPU AI…")
+        status_widget.setText(
+            "Preparing Vulkan GPU AI installation…"
+            if backend == "vulkan"
+            else "Preparing CPU AI installation…"
+        )
+        progress_widget.setValue(0)
         self.upscale_overall_progress.setRange(0, 100)
         self.upscale_overall_progress.setValue(0)
         self._upscale_timer = QTimer(self)
@@ -550,8 +671,11 @@ class UpscalerWorkflowMixin:
 
         def install():
             try:
-                destination = install_runtime(
-                    progress=lambda value: self._upscale_events.put(("install_progress", value)),
+                installer = install_vulkan_runtime if backend == "vulkan" else install_runtime
+                destination = installer(
+                    progress=lambda value: self._upscale_events.put(
+                        ("install_progress", (backend, value))
+                    ),
                     cancel_event=self._upscale_cancel,
                 )
             except OperationCancelled:
@@ -560,35 +684,41 @@ class UpscalerWorkflowMixin:
                 result = (False, str(error))
             else:
                 result = (True, str(destination))
-            self._upscale_events.put(("install_done", result))
+            self._upscale_events.put(("install_done", (backend, result)))
 
         self._upscale_worker = threading.Thread(target=install, daemon=True)
         self._upscale_worker.start()
         self._refresh_upscale_queue()
 
-    def _finish_ai_install(self, result):
+    def _finish_ai_install(self, backend, result):
         succeeded, message = result
         self._upscale_installing = False
+        self._upscale_install_backend = None
         self._upscale_worker = None
         if self._upscale_timer:
             self._upscale_timer.stop()
         self.upscale_cancel_button.setEnabled(False)
         self._update_ai_install_status()
         self._refresh_upscale_queue()
+        is_vulkan = backend == "vulkan"
+        label = "Vulkan GPU AI" if is_vulkan else "CPU AI"
+        status_widget = self.settings_vulkan_status if is_vulkan else self.settings_ai_status
+        progress_widget = self.settings_vulkan_progress if is_vulkan else self.settings_ai_progress
+        install_path = vulkan_runtime_directory() if is_vulkan else runtime_directory()
         if succeeded:
-            self.upscale_status.setText("CPU AI engine installed and ready.")
+            self.upscale_status.setText("{} engine installed and ready.".format(label))
             self.upscale_overall_progress.setValue(100)
-            self.settings_ai_progress.setValue(100)
-            self.settings_ai_status.setText("CPU AI runtime and models are installed.")
+            progress_widget.setValue(100)
+            status_widget.setText("{} runtime and models are installed.".format(label))
         elif message == "Installation cancelled.":
             self.upscale_status.setText(message)
-            self.settings_ai_status.setText(message)
+            status_widget.setText(message)
         else:
-            self.upscale_status.setText("CPU AI installation failed.")
-            self.settings_ai_status.setText("CPU AI installation failed.")
+            self.upscale_status.setText("{} installation failed.".format(label))
+            status_widget.setText("{} installation failed.".format(label))
             QMessageBox.critical(
                 self,
-                "CPU AI installation failed",
-                "{}\n\nInstall location: {}".format(message, runtime_directory()),
+                "{} installation failed".format(label),
+                "{}\n\nInstall location: {}".format(message, install_path),
             )
 

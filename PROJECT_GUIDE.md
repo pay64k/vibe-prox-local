@@ -48,11 +48,11 @@ The app targets Windows and uses PySide6, Pillow, and PyMuPDF. Project files are
 - Finish → Print Options includes Debug mode for exported PDFs. It adds card trim, bleed, gap, and layout dimensions without changing previews.
 - Save and reopen projects through `.proxlocal.json`. Project cards reference original image paths and selected upscale paths. Original files must remain available, while missing upscale files fall back to originals.
 - The card library records its category, source and upscale paths, dimensions, model state, and selected engine metadata.
-- CPU AI supports Real-ESRGAN General and Anime, UltraSharp, NomosUni SPAN 4×, and HFA2k LUDVAE SPAN 2×. Models and runtimes install on request under `%LOCALAPPDATA%\ProxLocal\ai` and run locally.
-- The Upscale queue supports overall and per-image progress, cancellation, controls, and elapsed time in `0m00s` format. If a selected engine is not installed, the Upscale start action opens Settings and begins installation.
+- CPU AI supports Real-ESRGAN General and Anime, UltraSharp, NomosUni SPAN 4×, and HFA2k LUDVAE SPAN 2×. Vulkan GPU AI supports RealESRGAN General x4 v3, AnimeVideo v3 x4, Nomos8kSC 4×, and HFA2k 4× through the ncnn Vulkan runtime. Each backend's runtime and models install on request under `%LOCALAPPDATA%\ProxLocal\ai` and run locally; Vulkan requires a compatible GPU and current graphics driver.
+- The Upscale queue supports overall and per-image progress, cancellation, controls, and elapsed time in `0m00s` format. Each selectable engine has a separate output path; completed images can be queued again by selecting another engine. If a selected engine is not installed, the Upscale start action opens Settings and begins installation.
 - On first launch, users may start a Library tour, open decklist guidance, or explore independently. **Tutorials** revisits the tour or jumps to workflow guidance.
 - The four workflow tabs are Library, Upscale, Arrange, and Export. The Project sidebar remains visible, splitters resize the workspaces, and window/splitter state persists between launches.
-- Settings selects the default upscale engine, installs CPU AI, and changes the card-library folder. SPAN Nomos Uni 4× is the default until another engine is saved.
+- Settings selects the default upscale engine, installs CPU or Vulkan GPU AI, and changes the card-library folder. SPAN Nomos Uni 4× remains the default until another engine is saved. If a saved engine is no longer supported, startup warns the user and resets it to the default.
 - The app uses a fixed dark charcoal theme, periwinkle controls, a pink export action, beveled button lighting, and a three-card pink/violet logo. The logo appears in the header and Windows executable.
 
 ## Development and release
@@ -67,7 +67,7 @@ The app targets Windows and uses PySide6, Pillow, and PyMuPDF. Project files are
 - The installer may optionally download CPU AI engines. This large download is unchecked by default; engines can instead be installed later in **Settings** → **Install CPU AI**.
 - Pull-request workflows smoke-test native runtime dependency imports and launch the app offscreen on Windows/Python 3.15, run tests, and compile the Windows build and installer. Publishing a release uses the Release workflow and a tag matching `v<VERSION>`; it attaches the portable zip and installer to the GitHub Release.
 - Release tags must have the `v` prefix and match the root `VERSION` file. A matching tag publishes the portable app and installer.
-- Main code entry points: `prox_local.py` launches the app and compatibility exports; `prox_local_core/app.py` composes the Qt application; `config.py` and `rendering.py` handle settings and print rendering; `ui.py`, `theme.py`, and `preview.py` handle the UI and previews; `library.py`, `projects.py`, and `exporting.py` handle library state, project persistence, and PDF export; the workflow modules implement Library, Upscale, tint, and export surfaces; `prox_local_core/upscaler/` contains decklist, Limitless/PTCGL-style import, library, image-engine, and CPU AI code.
+- Main code entry points: `prox_local.py` launches the app and compatibility exports; `prox_local_core/app.py` composes the Qt application; `config.py` and `rendering.py` handle settings and print rendering; `ui.py`, `theme.py`, and `preview.py` handle the UI and previews; `library.py`, `projects.py`, and `exporting.py` handle library state, project persistence, and PDF export; the workflow modules implement Library, Upscale, tint, and export surfaces; `prox_local_core/upscaler/` contains decklist, Limitless/PTCGL-style import, library, image-engine, and CPU/Vulkan AI runtime code.
 - `requirements.txt` contains runtime dependencies; `requirements-build.txt` contains packaging dependencies; `justfile`, `installer.iss`, and the GitHub Actions workflows must remain synchronized when run, test, build, or release behavior changes.
 
 ## Decklists and image library
@@ -85,6 +85,7 @@ The app targets Windows and uses PySide6, Pillow, and PyMuPDF. Project files are
 
 ## Architecture
 
+- Vulkan GPU image upscaling runs the pinned Upscayl ncnn executable as a local subprocess. `prox_local_core/upscaler/vulkan_runtime.py` installs its runtime and four `.param`/`.bin` model pairs under `%LOCALAPPDATA%\ProxLocal\ai`; the GPU engines are selectable alongside CPU engines and use distinct library output variants. Vulkan requires a compatible GPU and current graphics driver.
 - `prox_local.py`: PySide6 desktop launcher and compatibility exports.
 - `prox_local_core/app.py`: Qt main window, application state, shortcuts, saved window/splitter geometry, and composition of workflow mixins.
 - `prox_local_core/config.py`: app name/version, defaults, card and paper dimensions, grid layout, and position validation. The root `VERSION` file is the single release-version source and is included in PyInstaller builds.

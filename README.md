@@ -8,7 +8,7 @@ Its main feature is importing a deck list from Limitless or PTCGL format, then f
 
 1. Import Limitless/PTCGL deck lists and fetch matching card artwork.
 2. Manage local card images in a searchable library.
-3. Upscale cards locally with Real-ESRGAN, UltraSharp, or SPAN CPU AI models.
+3. Upscale cards locally with Real-ESRGAN, UltraSharp, or SPAN CPU AI models, or use Vulkan GPU upscaling with RealESRGAN General v3, AnimeVideo v3, Nomos8kSC, or HFA2k.
 4. Arrange cards, quantities, and print settings in a live sheet preview.
 5. Save projects and export print-ready PDFs with cut lines and optional tint.
 
@@ -47,6 +47,14 @@ just run
 ```
 
 `just init` installs dependencies without launching the app and repairs PySide6 Essentials if QtCore cannot be imported. `start.bat` also launches the app after setup.
+
+AI runtimes and model downloads are optional and can be installed from Settings.
+Vulkan GPU upscaling requires a Vulkan-compatible graphics card and current
+graphics driver.
+Each engine saves a separate output, so the same image can be upscaled with
+another model without replacing earlier results.
+If a saved upscale engine is no longer supported, the app warns and resets it
+to the default engine.
 
 ## Shortcuts
 

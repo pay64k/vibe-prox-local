@@ -26,11 +26,23 @@ LIBRARY_CONFIG = _library_config_path()
 LIBRARY_CATEGORIES = ("Limitless", "Other")
 UPSCALED_OUTPUTS = (
     (4, None),
+    (4, "realesrgan-general"),
+    (4, "realesrgan-anime"),
     (4, "ultrasharp"),
     (4, "nomosuni-span"),
     (2, "hfa2k-ludvae-span"),
+    (4, "vulkan-realesrgan-general-v3"),
+    (4, "vulkan-animevideov3"),
+    (4, "vulkan-nomos8ksc"),
+    (4, "vulkan-hfa2k"),
     (2, None),
 )
+
+
+class UnsupportedUpscaleEngineError(OSError):
+    def __init__(self, value: object) -> None:
+        self.value = value
+        super().__init__(f"The saved upscale engine {value!r} is no longer supported.")
 
 
 class CardLibrary:
@@ -202,8 +214,13 @@ def load_default_upscale_engine(config_path: Path | None = None) -> Engine:
         value = _read_library_config(config_path).get(
             "default_upscale_engine", DEFAULT_UPSCALE_ENGINE.value
         )
-        return Engine(value)
-    except (OSError, TypeError, ValueError) as error:
+        try:
+            return Engine(value)
+        except (TypeError, ValueError) as error:
+            raise UnsupportedUpscaleEngineError(value) from error
+    except UnsupportedUpscaleEngineError:
+        raise
+    except OSError as error:
         raise OSError(f"Could not read the default upscale engine: {error}") from error
 
 

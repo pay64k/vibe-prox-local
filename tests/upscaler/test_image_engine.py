@@ -9,6 +9,7 @@ from prox_local_core.upscaler.image_engine import (
     SCALE_FACTOR,
     UPSCALE_ENGINE_METADATA_KEY,
     choose_output_path,
+    output_variant_for_engine,
     scale_factor_for_engine,
     upscale_file,
 )
@@ -26,6 +27,10 @@ class UpscaleImageTests(unittest.TestCase):
         for engine in Engine:
             with self.subTest(engine=engine):
                 self.assertTrue(engine.value.startswith("AI ("))
+
+    def test_selectable_engines_have_distinct_upscale_outputs(self) -> None:
+        variants = [output_variant_for_engine(engine) for engine in Engine]
+        self.assertEqual(len(variants), len(set(variants)))
 
     def test_file_export_is_png_and_uses_collision_safe_name(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -714,6 +714,29 @@ class UIMixin:
         ai_layout.addWidget(self.settings_ai_status)
         layout.addWidget(ai_group)
 
+        vulkan_group = QFrame(objectName="Sidebar")
+        vulkan_layout = QVBoxLayout(vulkan_group)
+        vulkan_layout.setContentsMargins(14, 14, 14, 14)
+        vulkan_layout.setSpacing(9)
+        vulkan_layout.addWidget(QLabel("VULKAN GPU UPSCALING", objectName="Eyebrow"))
+        vulkan_layout.addWidget(
+            QLabel(
+                "Download four Vulkan-ready models for supported AMD, NVIDIA, or Intel GPUs.",
+                wordWrap=True,
+            )
+        )
+        self.install_vulkan_ai_button = QPushButton("Install Vulkan GPU AI (~70 MB)")
+        self.install_vulkan_ai_button.clicked.connect(self.install_vulkan_upscale_ai)
+        vulkan_layout.addWidget(self.install_vulkan_ai_button)
+        self.settings_vulkan_progress = QProgressBar()
+        self.settings_vulkan_progress.setRange(0, 100)
+        self.settings_vulkan_progress.setValue(0)
+        vulkan_layout.addWidget(self.settings_vulkan_progress)
+        self.settings_vulkan_status = QLabel()
+        self.settings_vulkan_status.setWordWrap(True)
+        vulkan_layout.addWidget(self.settings_vulkan_status)
+        layout.addWidget(vulkan_group)
+
         close_button = QPushButton("Close")
         close_button.clicked.connect(dialog.accept)
         layout.addWidget(close_button, 0, Qt.AlignmentFlag.AlignRight)

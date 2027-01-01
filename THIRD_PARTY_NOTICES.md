@@ -69,3 +69,23 @@ request; they are not bundled with the application:
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
   Model card and attribution:
   [Hugging Face model page](https://huggingface.co/Phips/2xHFA2k_LUDVAE_SPAN).
+
+## Vulkan runtime and model weights
+
+The optional Vulkan GPU installation downloads the standalone
+[Upscayl ncnn Vulkan runtime](https://github.com/upscayl/upscayl-ncnn) release
+and retains its upstream `LICENSE` file in the local runtime folder. The runtime
+is AGPL-3.0 licensed; it is not bundled with Prox Local. Its source is available
+from the linked repository.
+
+The optional Vulkan model packs are downloaded on request from the
+[Upscayl custom-models repository](https://github.com/upscayl/custom-models);
+they are not bundled with the application:
+
+- **RealESRGAN General x4 v3** and **AnimeVideo v3 x4** are based on
+  Real-ESRGAN models by Xintao Wang et al. See the [Real-ESRGAN project and
+  BSD 3-Clause license](https://github.com/xinntao/Real-ESRGAN).
+- **Nomos8kSC** and **HFA2k**, by Helaman, are licensed under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Model cards:
+  [Nomos8kSC](https://openmodeldb.info/models/4x-Nomos8kSC) and
+  [HFA2k](https://openmodeldb.info/models/4x-HFA2k).

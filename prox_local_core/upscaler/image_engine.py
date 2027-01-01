@@ -12,6 +12,7 @@ from PIL.PngImagePlugin import PngInfo
 
 if TYPE_CHECKING:
     from .cpu_runtime import AIInferenceSession
+    from .vulkan_runtime import VulkanInferenceSession
 
 
 SCALE_FACTOR = 4
@@ -25,6 +26,10 @@ class Engine(str, Enum):
     AI_ULTRASHARP = "AI (UltraSharp · 4×)"
     AI_SPAN = "AI (SPAN · 4× Nomos Uni)"
     AI_SPAN_HFA2K_2X = "AI (SPAN · 2× HFA2k LUDVAE)"
+    AI_VULKAN_GENERAL = "AI (Vulkan · RealESRGAN General v3)"
+    AI_VULKAN_ANIME = "AI (Vulkan · AnimeVideo v3 · 4×)"
+    AI_VULKAN_NOMOS = "AI (Vulkan · Nomos8kSC · 4×)"
+    AI_VULKAN_HFA2K = "AI (Vulkan · HFA2k · 4×)"
 
     @property
     def display_name(self) -> str:
@@ -37,6 +42,10 @@ AI_MODELS = {
     Engine.AI_GENERAL: "realesrgan-x4plus",
     Engine.AI_ANIME: "realesrgan-x4plus-anime",
 }
+AI_OUTPUT_VARIANTS = {
+    Engine.AI_GENERAL: "realesrgan-general",
+    Engine.AI_ANIME: "realesrgan-anime",
+}
 SPANDREL_MODELS = {
     Engine.AI_ULTRASHARP: "ultrasharp-4x",
     Engine.AI_SPAN: "nomosuni-span-4x",
@@ -48,10 +57,26 @@ SPANDREL_OUTPUT_VARIANTS = {
     Engine.AI_SPAN: "nomosuni-span",
     Engine.AI_SPAN_HFA2K_2X: "hfa2k-ludvae-span",
 }
+VULKAN_MODELS = {
+    Engine.AI_VULKAN_GENERAL: "RealESRGAN_General_x4_v3",
+    Engine.AI_VULKAN_ANIME: "realesr-animevideov3-x4",
+    Engine.AI_VULKAN_NOMOS: "4xNomos8kSC",
+    Engine.AI_VULKAN_HFA2K: "4xHFA2k",
+}
+VULKAN_OUTPUT_VARIANTS = {
+    Engine.AI_VULKAN_GENERAL: "vulkan-realesrgan-general-v3",
+    Engine.AI_VULKAN_ANIME: "vulkan-animevideov3",
+    Engine.AI_VULKAN_NOMOS: "vulkan-nomos8ksc",
+    Engine.AI_VULKAN_HFA2K: "vulkan-hfa2k",
+}
 
 
 def output_variant_for_engine(engine: Engine) -> str | None:
-    return SPANDREL_OUTPUT_VARIANTS.get(engine)
+    return (
+        AI_OUTPUT_VARIANTS.get(engine)
+        or SPANDREL_OUTPUT_VARIANTS.get(engine)
+        or VULKAN_OUTPUT_VARIANTS.get(engine)
+    )
 
 
 def scale_factor_for_engine(engine: Engine) -> int:
@@ -77,7 +102,7 @@ def upscale_file(
     output_path: Path,
     engine: Engine,
     cancel_event: Event | None = None,
-    ai_session: AIInferenceSession | None = None,
+    ai_session: AIInferenceSession | VulkanInferenceSession | None = None,
 ) -> tuple[int, int]:
     """Upscale one image and save it as PNG, preserving its profile when present."""
     with Image.open(source_path) as source:
@@ -100,6 +125,15 @@ def upscale_file(
             model_name = SPANDREL_MODELS[engine]
             if ai_session is None:
                 with AIInferenceSession(model_name, cancel_event=cancel_event) as session:
+                    result = session.upscale(oriented)
+            else:
+                result = ai_session.upscale(oriented)
+        elif engine in VULKAN_MODELS:
+            from .vulkan_runtime import VulkanInferenceSession
+
+            model_name = VULKAN_MODELS[engine]
+            if ai_session is None:
+                with VulkanInferenceSession(model_name, cancel_event=cancel_event) as session:
                     result = session.upscale(oriented)
             else:
                 result = ai_session.upscale(oriented)

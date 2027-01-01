@@ -237,6 +237,36 @@ class DesktopAppTests(unittest.TestCase):
         self.assertEqual(restarted.card_library.root, new_root.resolve())
         restarted.close()
 
+    def test_unsupported_saved_engine_resets_to_default_with_warning(self):
+        config = Path(self.temp_dir.name) / "ProxLocal" / "library.json"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text(
+            json.dumps(
+                {"default_upscale_engine": "Vulkan (SPAN · 4× Nomos Uni GPU)"}
+            ),
+            encoding="utf-8",
+        )
+
+        with patch("prox_local_core.upscaler_workflow.QMessageBox.warning") as warning:
+            self.window._initialize_upscaler_workflow()
+
+        self.assertEqual(self.window.default_upscale_engine, Engine.AI_SPAN)
+        self.assertEqual(
+            json.loads(config.read_text(encoding="utf-8"))["default_upscale_engine"],
+            Engine.AI_SPAN.value,
+        )
+        warning.assert_called_once()
+        self.assertIn("Vulkan (SPAN", warning.call_args.args[2])
+
+    def test_vulkan_settings_button_starts_gpu_runtime_install(self):
+        with patch.object(self.window, "_begin_ai_installation") as begin_install:
+            QTest.mouseClick(
+                self.window.install_vulkan_ai_button,
+                Qt.MouseButton.LeftButton,
+            )
+
+        begin_install.assert_called_once_with(confirm=True, backend="vulkan")
+
     def test_energy_variant_dropdown_maps_decklist_cards(self):
         self.assertIsNone(self.window.energy_variant_combo.currentData())
         entries = self.window._parse_arranger_decklist(
@@ -873,6 +903,8 @@ class DesktopAppTests(unittest.TestCase):
         self.assertIn("DEFAULT UPSCALE VERSION FOR ARRANGER", labels)
         self.assertIn("LOCAL AI UPSCALING", labels)
         self.assertIn("Install CPU AI (~345 MB)", labels)
+        self.assertIn("VULKAN GPU UPSCALING", labels)
+        self.assertIn("Install Vulkan GPU AI (~70 MB)", labels)
         self.assertIn("Decklist", labels)
         self.assertNotIn("PROJECT ACTIONS", labels)
         self.assertNotIn("PROJECT DETAILS", labels)
@@ -2572,6 +2604,34 @@ class DesktopAppTests(unittest.TestCase):
             self.window.upscale_status.text(),
             "CPU AI engine installed and ready.",
         )
+
+    def test_completed_upscale_can_be_queued_for_another_engine(self):
+        image = self.make_card("switch-engine.png")
+        original = self.window.card_library.add_manual_images([Path(image.path)])[0]
+        self.window.queue_upscale_paths([original])
+        key = os.path.normcase(os.path.abspath(original))
+        self.window._upscale_states[key].update(status="Done", progress=100)
+        previous_output = self.window.card_library.output_path_for(
+            original, 4, "nomosuni-span"
+        )
+        previous_output.parent.mkdir(parents=True, exist_ok=True)
+        previous_output.touch()
+
+        gpu_engine = Engine.AI_VULKAN_HFA2K
+        self.window.upscale_engine_selector.setCurrentIndex(
+            self.window.upscale_engine_selector.findData(gpu_engine.value)
+        )
+        self.assertEqual(self.window._upscale_states[key]["status"], "Queued")
+
+        with patch(
+            "prox_local_core.upscaler_workflow.threading.Thread"
+        ) as worker, patch.object(self.window, "_ai_engine_missing", return_value=False):
+            worker.return_value.is_alive.return_value = True
+            self.window.start_upscale_queue()
+            self.assertEqual(worker.call_args.kwargs["args"][0], (original,))
+            self.assertEqual(worker.call_args.kwargs["args"][1], gpu_engine)
+
+        self.window._upscale_timer.stop()
 
     def test_upscale_elapsed_time_uses_minutes_and_seconds(self):
         self.assertEqual(self.window._elapsed_for_state({"elapsed": 0}), "0m00s")
